@@ -674,10 +674,10 @@
     "unable_to_obtain_transmission_speed": "當前可能無法獲取具體傳送速率，但傳輸仍在進行。",
     "temp_path": "臨時路徑",
     "cache_path": "緩存路徑",
-    "clear_cache": "清理緩存",
-    "clear_cache_confirm": "確定要清理所有緩存文件嗎？這將刪除所有臨時緩存數據。",
-    "cache_cleared": "緩存已清理",
-    "no_cache_to_clear": "沒有需要清理的緩存",
+    "clear_cache": "重新整理目錄快取",
+    "clear_cache_confirm": "重新整理已掛載儲存的目錄清單？待上傳檔案和快取中的檔案內容會保留。",
+    "cache_cleared": "目錄快取已重新整理",
+    "no_cache_to_clear": "無法重新整理目錄快取",
     "please_select_cache_dir": "請選擇緩存路徑",
     "select": "選擇",
     "ask_restartself": "是否重啓軟件？",
@@ -834,6 +834,7 @@
     "vfs_queue_expedite_done": "已觸發上傳",
     "restart_to_apply": "重啟生效",
     "network_timeout_restart_tip": "網路逾時只在 rclone 啟動時讀取，需要重啟軟體才能生效。",
-    "vfs_queue_ambiguous": "以下儲存掛載了多個路徑，rclone 無法區分對應 VFS，暫不顯示上傳佇列：",
+    "vfs_queue_ambiguous": "rclone 回報以下儲存有多個運作中的 VFS，無法查詢其上傳佇列：",
+    "vfs_queue_unavailable": "無法查詢以下儲存的待上傳檔案：",
     "vfs_queue_expedite_partial": "有 {{failed}}/{{total}} 個檔案觸發失敗，請查看日誌。"
 }

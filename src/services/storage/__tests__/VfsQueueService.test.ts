@@ -1,7 +1,7 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   expediteVfsUploads,
-  planQueueQueries,
+  getVfsUploadQueues,
   summarizeVfsQueues,
 } from '../VfsQueueService'
 import type { VfsQueueItem } from '../../../type/rclone/vfsQueue'
@@ -16,22 +16,35 @@ vi.mock('../../../utils/rclone/request', () => ({
   rclone_api_post: vi.fn(),
 }))
 
+import { rcloneInfo } from '../../rclone'
 import { rclone_api_post } from '../../../utils/rclone/request'
 
 function item(id: number, size: number, uploading = false): VfsQueueItem {
   return { name: `f${id}`, id, size, expiry: 0, tries: 0, delay: 0, uploading }
 }
 
-describe('planQueueQueries', () => {
-  it('returns unique storages and reports duplicated ones', () => {
-    expect(
-      planQueueQueries([
-        { storageName: 'webdav:' },
-        { storageName: 's3:' },
-        { storageName: 'webdav:' },
-        { storageName: '' },
-      ])
-    ).toEqual({ unique: ['s3:'], ambiguous: ['webdav:'] })
+beforeEach(() => {
+  vi.mocked(rclone_api_post).mockReset()
+  rcloneInfo.mountList = []
+})
+
+describe('getVfsUploadQueues', () => {
+  it('queries shared VFSes once and distinguishes an empty queue from errors', async () => {
+    rcloneInfo.mountList = ['webdav:', 's3:', 'webdav:', 'missing:', 'off:'].map(
+      (storageName, index) => ({ storageName, mountPath: `/mnt/${index}`, mountedTime: new Date() })
+    )
+    vi.mocked(rclone_api_post)
+      .mockResolvedValueOnce({ queue: [item(1, 10)] })
+      .mockRejectedValueOnce(new Error('more than one VFS active with name "s3:"'))
+      .mockRejectedValueOnce(new Error('Network request failed'))
+      .mockResolvedValueOnce({})
+
+    await expect(getVfsUploadQueues()).resolves.toEqual({
+      groups: [{ fs: 'webdav:', items: [item(1, 10)] }],
+      ambiguous: ['s3:'],
+      unavailable: ['missing:'],
+    })
+    expect(rclone_api_post).toHaveBeenCalledTimes(4)
   })
 })
 
@@ -62,12 +75,13 @@ describe('expediteVfsUploads', () => {
   it('counts failed requests instead of throwing', async () => {
     vi.mocked(rclone_api_post)
       .mockResolvedValueOnce({})
-      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('upload already left the queue'))
 
     const result = await expediteVfsUploads([
-      { fs: 'webdav:', items: [item(1, 10), item(2, 20)] },
+      { fs: 'webdav:', items: [item(1, 10), item(2, 20), item(3, 30, true)] },
     ])
 
     expect(result).toEqual({ total: 2, failed: 1 })
+    expect(rclone_api_post).toHaveBeenCalledTimes(2)
   })
 })

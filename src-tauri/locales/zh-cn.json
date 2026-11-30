@@ -703,10 +703,10 @@
     "unable_to_obtain_transmission_speed": "当前可能无法获取具体传输速度，但传输仍在进行。",
     "temp_path": "临时路径",
     "cache_path": "缓存路径",
-    "clear_cache": "清理缓存",
-    "clear_cache_confirm": "确定要清理所有缓存文件吗？这将删除所有临时缓存数据。",
-    "cache_cleared": "缓存已清理",
-    "no_cache_to_clear": "没有需要清理的缓存",
+    "clear_cache": "刷新目录缓存",
+    "clear_cache_confirm": "刷新已挂载存储的目录列表？待上传文件和缓存中的文件内容将保留。",
+    "cache_cleared": "目录缓存已刷新",
+    "no_cache_to_clear": "目录缓存刷新失败",
     "please_select_cache_dir": "请选择缓存目录",
     "select": "选择",
     "ask_restartself": "是否重启软件？",
@@ -846,6 +846,7 @@
     "vfs_queue_expedite_done": "已触发上传",
     "restart_to_apply": "重启生效",
     "network_timeout_restart_tip": "网络超时只在 rclone 启动时读取，需要重启软件才能生效。",
-    "vfs_queue_ambiguous": "以下存储挂载了多个路径，rclone 无法区分对应 VFS，暂不显示上传队列：",
+    "vfs_queue_ambiguous": "rclone 报告以下存储有多个活动 VFS，无法查询其上传队列：",
+    "vfs_queue_unavailable": "无法查询以下存储的待上传文件：",
     "vfs_queue_expedite_partial": "有 {{failed}}/{{total}} 个文件触发失败，请查看日志。"
 }

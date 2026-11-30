@@ -21,6 +21,8 @@ describe('getRcloneNetworkArgs', () => {
   it('clamps and rejects invalid values from hand-edited config', () => {
     expect(normalizeSeconds(5000)).toBe(3600)
     expect(normalizeSeconds(2.7)).toBe(2)
-    expect(normalizeSeconds('abc' as unknown as number)).toBeUndefined()
+    for (const value of ['abc', '', null, false, []]) {
+      expect(normalizeSeconds(value)).toBeUndefined()
+    }
   })
 })

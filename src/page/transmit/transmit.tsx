@@ -29,6 +29,7 @@ function Transmit_page() {
   const [transmitList, setTransmitList] = useState<RcloneTransferItem[]>([])
   const [vfsQueues, setVfsQueues] = useState<VfsQueueGroup[]>([])
   const [vfsAmbiguous, setVfsAmbiguous] = useState<string[]>([])
+  const [vfsUnavailable, setVfsUnavailable] = useState<string[]>([])
   const [expediting, setExpediting] = useState(false)
 
   useEffect(() => {
@@ -54,6 +55,7 @@ function Transmit_page() {
         if (!cancelled) {
           setVfsQueues(result.groups)
           setVfsAmbiguous(result.ambiguous)
+          setVfsUnavailable(result.unavailable)
         }
       } finally {
         running = false
@@ -129,7 +131,7 @@ function Transmit_page() {
         </Space>
       </Card>
 
-      {(vfsSummary.files > 0 || vfsAmbiguous.length > 0) && (
+      {(vfsSummary.files > 0 || vfsAmbiguous.length > 0 || vfsUnavailable.length > 0) && (
         <Card title={t('vfs_queue_title')} bordered={false}>
           <Space direction="vertical" style={{ width: '100%' }}>
             {vfsAmbiguous.length > 0 && (
@@ -138,10 +140,17 @@ function Transmit_page() {
                 content={`${t('vfs_queue_ambiguous')} ${vfsAmbiguous.join(', ')}`}
               />
             )}
+            {vfsUnavailable.length > 0 && (
+              <Alert
+                type="warning"
+                content={`${t('vfs_queue_unavailable')} ${vfsUnavailable.join(', ')}`}
+              />
+            )}
             {vfsSummary.files > 0 && <Alert type="info" content={t('vfs_queue_hint')} />}
             {vfsSummary.files > 0 && <Button
               size="small"
               loading={expediting}
+              disabled={vfsSummary.files === vfsSummary.uploading}
               onClick={async () => {
                 setExpediting(true)
                 try {

@@ -7,7 +7,7 @@ import { Button, Collapse, Form, Input, InputNumber, Message, Modal, Select } fr
 import { useTranslation } from 'react-i18next'
 import { nmConfig, saveNmConfig } from '../../../services/ConfigService'
 import { useSettingsStore } from '../../../stores/useSettingsStore'
-import { clearAllCache } from '../../../utils/tempCleanup'
+import { forgetAllVfsCache, refreshMountList } from '../../../repositories/mount/mountHelpers'
 import { restartSelf } from '../../../utils/system'
 
 const FormItem = Form.Item
@@ -204,10 +204,11 @@ export function AdvancedSettings(): JSX.Element {
               title: t('clear_cache'),
               content: t('clear_cache_confirm'),
               onOk: async () => {
-                const success = await clearAllCache()
-                if (success) {
+                try {
+                  await refreshMountList(true)
+                  await forgetAllVfsCache()
                   Message.success(t('cache_cleared'))
-                } else {
+                } catch {
                   Message.warning(t('no_cache_to_clear'))
                 }
               },

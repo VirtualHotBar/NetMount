@@ -703,10 +703,10 @@
     "unable_to_obtain_transmission_speed": "The specific transmission speed may not be available at present, but the transmission is still in progress.",
     "temp_path": "Temporary path",
     "cache_path": "Cache path",
-    "clear_cache": "Clear Cache",
-    "clear_cache_confirm": "Are you sure you want to clear all cache files? This will delete all temporary cached data.",
-    "cache_cleared": "Cache cleared",
-    "no_cache_to_clear": "No cache to clear",
+    "clear_cache": "Refresh Directory Cache",
+    "clear_cache_confirm": "Refresh the directory listings of mounted storages? Pending uploads and cached file contents will be preserved.",
+    "cache_cleared": "Directory cache refreshed",
+    "no_cache_to_clear": "Could not refresh the directory cache",
     "please_select_cache_dir": "Please select a cache directory",
     "select": "Select",
     "ask_restartself": "Do you want to restart the software?",
@@ -836,6 +836,7 @@
     "vfs_queue_expedite_done": "Uploads expedited",
     "restart_to_apply": "Restart to apply",
     "network_timeout_restart_tip": "Network timeouts are read when rclone starts; restart NetMount to apply.",
-    "vfs_queue_ambiguous": "These storages are mounted at multiple paths, so rclone cannot identify the VFS; the upload queue is hidden:",
+    "vfs_queue_ambiguous": "Rclone reports multiple active VFS instances for these storages. Their upload queues are unavailable:",
+    "vfs_queue_unavailable": "Could not check pending uploads for:",
     "vfs_queue_expedite_partial": "{{failed}}/{{total}} files failed to expedite; check the logs."
 }
