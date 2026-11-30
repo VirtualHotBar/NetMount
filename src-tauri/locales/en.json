@@ -830,7 +830,11 @@
     "network_timeout": "Network Timeouts",
     "rclone_io_timeout": "IO idle timeout (seconds)",
     "rclone_connect_timeout": "Connection timeout (seconds)",
-    "network_timeout_hint": "Leave empty to use rclone defaults (300s IO idle, 60s connect). Lower values make failures surface faster, but may abort slow remotes; restart components after changing.",
+    "network_timeout_hint": "Leave empty to use rclone defaults (300s IO idle, 60s connect); 0 disables that timeout. Lower values make failures surface faster, but may abort slow remotes; restart to apply.",
     "vfs_queue_expedite": "Upload all now",
-    "vfs_queue_expedite_done": "Uploads expedited"
+    "vfs_queue_expedite_done": "Uploads expedited",
+    "restart_to_apply": "Restart to apply",
+    "network_timeout_restart_tip": "Network timeouts are read when rclone starts; restart NetMount to apply.",
+    "vfs_queue_ambiguous": "These storages are mounted at multiple paths, so rclone cannot identify the VFS; the upload queue is hidden:",
+    "vfs_queue_expedite_partial": "{{failed}}/{{total}} files failed to expedite; check the logs."
 }

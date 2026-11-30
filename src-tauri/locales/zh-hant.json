@@ -828,7 +828,11 @@
     "network_timeout": "網路逾時",
     "rclone_io_timeout": "IO 閒置逾時（秒）",
     "rclone_connect_timeout": "連線逾時（秒）",
-    "network_timeout_hint": "留空使用 rclone 預設值（IO 閒置 300 秒、連線 60 秒）。調低可讓斷網時更快報錯，但慢速網盤可能被誤判為斷線；修改後需重啟元件生效。",
+    "network_timeout_hint": "留空使用 rclone 預設值（IO 閒置 300 秒、連線 60 秒）；0 表示關閉該逾時。調低可讓斷網時更快報錯，但慢速網盤可能被誤判為斷線；修改後需重啟生效。",
     "vfs_queue_expedite": "全部立即上傳",
-    "vfs_queue_expedite_done": "已觸發上傳"
+    "vfs_queue_expedite_done": "已觸發上傳",
+    "restart_to_apply": "重啟生效",
+    "network_timeout_restart_tip": "網路逾時只在 rclone 啟動時讀取，需要重啟軟體才能生效。",
+    "vfs_queue_ambiguous": "以下儲存掛載了多個路徑，rclone 無法區分對應 VFS，暫不顯示上傳佇列：",
+    "vfs_queue_expedite_partial": "有 {{failed}}/{{total}} 個檔案觸發失敗，請查看日誌。"
 }

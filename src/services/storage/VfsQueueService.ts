@@ -13,6 +13,20 @@ interface VfsQueueSummary {
   uploading: number
 }
 
+interface VfsQueueResult {
+  groups: VfsQueueGroup[]
+  ambiguous: string[]
+}
+
+interface VfsExpediteResult {
+  total: number
+  failed: number
+}
+
+interface MountRef {
+  storageName: string
+}
+
 async function getVfsQueue(fs: string): Promise<VfsQueueItem[]> {
   if (!fs) return []
   const res = (await rclone_api_post('/vfs/queue', { fs }, true)) as
@@ -21,31 +35,63 @@ async function getVfsQueue(fs: string): Promise<VfsQueueItem[]> {
   return res?.queue ?? []
 }
 
-async function getVfsUploadQueues(): Promise<VfsQueueGroup[]> {
-  const mounts = rcloneInfo.mountList ?? []
+/**
+ * rclone 的 VFS 以 fs 名为键；同一存储挂载到多个路径时
+ * getVFS 会报 "more than one VFS active"，无法用 fs 区分。
+ */
+function planQueueQueries(mounts: MountRef[]): { unique: string[]; ambiguous: string[] } {
+  const counts = new Map<string, number>()
+  for (const mount of mounts) {
+    if (!mount.storageName) continue
+    counts.set(mount.storageName, (counts.get(mount.storageName) || 0) + 1)
+  }
+
+  const unique: string[] = []
+  const ambiguous: string[] = []
+  for (const [fs, count] of counts) {
+    if (count > 1) {
+      ambiguous.push(fs)
+    } else {
+      unique.push(fs)
+    }
+  }
+  return { unique, ambiguous }
+}
+
+async function getVfsUploadQueues(): Promise<VfsQueueResult> {
+  const { unique, ambiguous } = planQueueQueries(rcloneInfo.mountList ?? [])
   const groups: VfsQueueGroup[] = []
 
-  for (const mount of mounts) {
-    const items = await getVfsQueue(mount.storageName)
+  for (const fs of unique) {
+    const items = await getVfsQueue(fs)
     if (items.length > 0) {
-      groups.push({ fs: mount.storageName, items })
+      groups.push({ fs, items })
     }
   }
 
-  return groups
+  return { groups, ambiguous }
 }
 
-async function expediteVfsUploads(groups: VfsQueueGroup[]): Promise<void> {
-  const calls = groups.flatMap(group =>
-    group.items.map(item =>
-      rclone_api_post('/vfs/queue-set-expiry', {
-        fs: group.fs,
-        id: item.id,
-        expiry: -1000000000,
-      })
+async function expediteVfsUploads(groups: VfsQueueGroup[]): Promise<VfsExpediteResult> {
+  const targets = groups.flatMap(group => group.items.map(item => ({ fs: group.fs, item })))
+  const results = await Promise.all(
+    targets.map(target =>
+      rclone_api_post(
+        '/vfs/queue-set-expiry',
+        {
+          fs: target.fs,
+          id: target.item.id,
+          expiry: -1000000000,
+        },
+        true
+      )
     )
   )
-  await Promise.all(calls)
+
+  return {
+    total: targets.length,
+    failed: results.filter(result => result === undefined).length,
+  }
 }
 
 function summarizeVfsQueues(groups: VfsQueueGroup[]): VfsQueueSummary {
@@ -57,5 +103,11 @@ function summarizeVfsQueues(groups: VfsQueueGroup[]): VfsQueueSummary {
   }
 }
 
-export { getVfsQueue, getVfsUploadQueues, expediteVfsUploads, summarizeVfsQueues }
-export type { VfsQueueGroup, VfsQueueSummary }
+export {
+  getVfsQueue,
+  getVfsUploadQueues,
+  expediteVfsUploads,
+  planQueueQueries,
+  summarizeVfsQueues,
+}
+export type { VfsQueueGroup, VfsQueueSummary, VfsQueueResult, VfsExpediteResult }

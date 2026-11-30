@@ -28,6 +28,7 @@ function Transmit_page() {
   const { t } = useTranslation()
   const [transmitList, setTransmitList] = useState<RcloneTransferItem[]>([])
   const [vfsQueues, setVfsQueues] = useState<VfsQueueGroup[]>([])
+  const [vfsAmbiguous, setVfsAmbiguous] = useState<string[]>([])
   const [expediting, setExpediting] = useState(false)
 
   useEffect(() => {
@@ -49,9 +50,10 @@ function Transmit_page() {
       if (running) return
       running = true
       try {
-        const groups = await getVfsUploadQueues()
+        const result = await getVfsUploadQueues()
         if (!cancelled) {
-          setVfsQueues(groups)
+          setVfsQueues(result.groups)
+          setVfsAmbiguous(result.ambiguous)
         }
       } finally {
         running = false
@@ -127,26 +129,41 @@ function Transmit_page() {
         </Space>
       </Card>
 
-      {vfsSummary.files > 0 && (
+      {(vfsSummary.files > 0 || vfsAmbiguous.length > 0) && (
         <Card title={t('vfs_queue_title')} bordered={false}>
           <Space direction="vertical" style={{ width: '100%' }}>
-            <Alert type="info" content={t('vfs_queue_hint')} />
-            <Button
+            {vfsAmbiguous.length > 0 && (
+              <Alert
+                type="warning"
+                content={`${t('vfs_queue_ambiguous')} ${vfsAmbiguous.join(', ')}`}
+              />
+            )}
+            {vfsSummary.files > 0 && <Alert type="info" content={t('vfs_queue_hint')} />}
+            {vfsSummary.files > 0 && <Button
               size="small"
               loading={expediting}
               onClick={async () => {
                 setExpediting(true)
                 try {
-                  await expediteVfsUploads(vfsQueues)
-                  Message.success(t('vfs_queue_expedite_done'))
+                  const result = await expediteVfsUploads(vfsQueues)
+                  if (result.failed > 0) {
+                    Message.warning(
+                      t('vfs_queue_expedite_partial', {
+                        failed: result.failed,
+                        total: result.total,
+                      })
+                    )
+                  } else {
+                    Message.success(t('vfs_queue_expedite_done'))
+                  }
                 } finally {
                   setExpediting(false)
                 }
               }}
             >
               {t('vfs_queue_expedite')}
-            </Button>
-            <Descriptions
+            </Button>}
+            {vfsSummary.files > 0 && <Descriptions
               colon=" :"
               data={[
                 {
@@ -162,8 +179,8 @@ function Transmit_page() {
                   value: vfsSummary.uploading,
                 },
               ]}
-            />
-            <List noDataElement={<NoData_module />}>
+            />}
+            {vfsSummary.files > 0 && <List noDataElement={<NoData_module />}>
               {vfsQueues.flatMap(group =>
                 group.items.map(item => (
                   <List.Item key={`${group.fs}-${item.id}`}>
@@ -195,7 +212,7 @@ function Transmit_page() {
                   </List.Item>
                 ))
               )}
-            </List>
+            </List>}
           </Space>
         </Card>
       )}

@@ -840,7 +840,11 @@
     "network_timeout": "网络超时",
     "rclone_io_timeout": "IO 空闲超时（秒）",
     "rclone_connect_timeout": "连接超时（秒）",
-    "network_timeout_hint": "留空使用 rclone 默认值（IO 空闲 300 秒、连接 60 秒）。调低可让断网时更快报错，但慢速网盘可能被误判为断线；修改后需重启组件生效。",
+    "network_timeout_hint": "留空使用 rclone 默认值（IO 空闲 300 秒、连接 60 秒）；0 表示关闭该超时。调低可让断网时更快报错，但慢速网盘可能被误判为断线；修改后需重启生效。",
     "vfs_queue_expedite": "全部立即上传",
-    "vfs_queue_expedite_done": "已触发上传"
+    "vfs_queue_expedite_done": "已触发上传",
+    "restart_to_apply": "重启生效",
+    "network_timeout_restart_tip": "网络超时只在 rclone 启动时读取，需要重启软件才能生效。",
+    "vfs_queue_ambiguous": "以下存储挂载了多个路径，rclone 无法区分对应 VFS，暂不显示上传队列：",
+    "vfs_queue_expedite_partial": "有 {{failed}}/{{total}} 个文件触发失败，请查看日志。"
 }

@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { nmConfig, saveNmConfig } from '../../../services/ConfigService'
 import { useSettingsStore } from '../../../stores/useSettingsStore'
 import { clearAllCache } from '../../../utils/tempCleanup'
+import { exit } from '../../../controller/main'
 
 const FormItem = Form.Item
 
@@ -128,11 +129,11 @@ export function AdvancedSettings(): JSX.Element {
           <FormItem label={t('rclone_io_timeout')}>
             <InputNumber
               value={nmConfig.framework.rclone.ioTimeoutSec}
-              min={5}
+              min={0}
               max={3600}
               placeholder="300"
               onChange={value => {
-                nmConfig.framework.rclone.ioTimeoutSec = value || undefined
+                nmConfig.framework.rclone.ioTimeoutSec = value ?? undefined
                 incrementSettings()
               }}
               style={{ width: '12rem' }}
@@ -141,11 +142,11 @@ export function AdvancedSettings(): JSX.Element {
           <FormItem label={t('rclone_connect_timeout')}>
             <InputNumber
               value={nmConfig.framework.rclone.connectTimeoutSec}
-              min={5}
+              min={0}
               max={3600}
               placeholder="60"
               onChange={value => {
-                nmConfig.framework.rclone.connectTimeoutSec = value || undefined
+                nmConfig.framework.rclone.connectTimeoutSec = value ?? undefined
                 incrementSettings()
               }}
               style={{ width: '12rem' }}
@@ -154,6 +155,20 @@ export function AdvancedSettings(): JSX.Element {
           <div style={{ fontSize: '0.75rem', color: 'var(--color-text-3)', marginTop: '0.25rem', marginBottom: '0.75rem' }}>
             {t('network_timeout_hint')}
           </div>
+          <Button
+            size="small"
+            onClick={() => {
+              Modal.confirm({
+                title: t('ask_restartself'),
+                content: t('network_timeout_restart_tip'),
+                onOk: () => {
+                  exit(true)
+                },
+              })
+            }}
+          >
+            {t('restart_to_apply')}
+          </Button>
         </Collapse.Item>
 
         <Collapse.Item name="extra_startup_args" header={t('extra_startup_args')}>
