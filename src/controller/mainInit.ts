@@ -25,19 +25,19 @@ type SetStartStrFn = (str: string) => void
 async function validateAndFixPaths(): Promise<void> {
   const currentHome = runtimeEnv.path.homeDir
   
-  // 检查缓存目录是否有效
+  // 检查缓存目录是否可用。
+  // 用户刚设置的目录可能尚不存在，应先尝试创建；只有创建失败
+  // （盘符不存在/无权限）时才回退到默认值，避免每次重启都被重置。
   if (nmConfig.settings.path.cacheDir) {
     const cacheDir = nmConfig.settings.path.cacheDir
-    // 如果缓存目录包含旧的用户名路径，重置为默认值
-    // 简单检查：如果目录不存在且包含 homeDir 的父路径
     try {
-      const exists = await invoke<boolean>('fs_exist_dir', { path: cacheDir })
-      if (!exists) {
-        logger.warn(`Cache directory does not exist: ${cacheDir}, resetting to default`, 'MainInit')
-        nmConfig.settings.path.cacheDir = undefined
-      }
-    } catch {
-      logger.warn(`Failed to check cache directory: ${cacheDir}, resetting to default`, 'MainInit')
+      await invoke('fs_make_dir', { path: cacheDir })
+    } catch (e) {
+      logger.warn(
+        `Failed to create cache directory: ${cacheDir}, resetting to default`,
+        'MainInit',
+        { error: e }
+      )
       nmConfig.settings.path.cacheDir = undefined
     }
   }
@@ -52,13 +52,17 @@ async function validateAndFixPaths(): Promise<void> {
   // 当 Windows 用户名变更时，挂载路径可能失效
   if (nmConfig.mount && nmConfig.mount.lists) {
     for (const mount of nmConfig.mount.lists) {
-      if (mount.mountPath && mount.mountPath.includes('/Users/') || mount.mountPath.includes('\\Users\\')) {
-        // 检查挂载路径是否包含当前用户的 home 目录
-        const normalizedHome = currentHome.replace(/\\/g, '/').toLowerCase()
-        const normalizedMount = mount.mountPath.replace(/\\/g, '/').toLowerCase()
-        if (!normalizedMount.startsWith(normalizedHome)) {
-          logger.warn(`Mount path may contain old username: ${mount.mountPath}`, 'MainInit')
-        }
+      const mountPath = mount.mountPath
+      if (!mountPath) continue
+      const hasUsersSegment =
+        mountPath.includes('/Users/') || mountPath.includes('\\Users\\')
+      if (!hasUsersSegment) continue
+
+      // 检查挂载路径是否包含当前用户的 home 目录
+      const normalizedHome = currentHome.replace(/\\/g, '/').toLowerCase()
+      const normalizedMount = mountPath.replace(/\\/g, '/').toLowerCase()
+      if (!normalizedMount.startsWith(normalizedHome)) {
+        logger.warn(`Mount path may contain old username: ${mountPath}`, 'MainInit')
       }
     }
   }

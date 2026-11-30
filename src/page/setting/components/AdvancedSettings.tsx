@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { nmConfig, saveNmConfig } from '../../../services/ConfigService'
 import { useSettingsStore } from '../../../stores/useSettingsStore'
 import { clearAllCache } from '../../../utils/tempCleanup'
-import { exit } from '../../../controller/main'
+import { restartSelf } from '../../../utils/system'
 
 const FormItem = Form.Item
 
@@ -161,8 +161,9 @@ export function AdvancedSettings(): JSX.Element {
               Modal.confirm({
                 title: t('ask_restartself'),
                 content: t('network_timeout_restart_tip'),
-                onOk: () => {
-                  exit(true)
+                onOk: async () => {
+                  await saveNmConfig()
+                  await restartSelf()
                 },
               })
             }}

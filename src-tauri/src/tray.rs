@@ -53,7 +53,7 @@ impl Tray {
                     }
                 }
                 "restart" => {
-                    app.restart();
+                    crate::restart_app(app);
                 }
                 "quit" => {
                     app.app_quit();

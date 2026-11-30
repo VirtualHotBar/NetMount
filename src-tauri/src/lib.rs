@@ -38,19 +38,13 @@ fn home_dir() -> PathBuf {
     }
 }
 
-/// 获取数据目录路径。
-/// - 便携式模式：`<exe_dir>/data/`
-/// - 普通模式：`~/.netmount/`
-pub(crate) fn resolve_data_dir() -> PathBuf {
-    if is_portable() {
-        env::current_exe()
-            .expect("无法获取当前可执行文件路径")
-            .parent()
-            .expect("无法获取父目录")
-            .join("data")
-    } else {
-        home_dir().join(".netmount")
-    }
+/// 便携式模式的数据目录：`<exe_dir>/data/`
+pub(crate) fn portable_data_dir() -> PathBuf {
+    env::current_exe()
+        .expect("无法获取当前可执行文件路径")
+        .parent()
+        .expect("无法获取父目录")
+        .join("data")
 }
 
 use crate::utils::download_with_progress;
@@ -125,7 +119,16 @@ impl<M: tauri::Manager<Runtime>> AppExt for M {
     }
 
     fn app_data_dir(&self) -> PathBuf {
-        resolve_data_dir()
+        if is_portable() {
+            portable_data_dir()
+        } else {
+            // 与 v1.2.4 保持一致：使用 Tauri 解析的用户主目录，
+            // 避免 USERPROFILE 与 Known Folder 不一致时配置搬家。
+            self.path()
+                .home_dir()
+                .map(|home| home.join(".netmount"))
+                .unwrap_or_else(|_| home_dir().join(".netmount"))
+        }
     }
 
     fn app_config_file(&self) -> PathBuf {
@@ -138,7 +141,7 @@ impl<M: tauri::Manager<Runtime>> AppExt for M {
     }
 
     fn app_restart(&self) {
-        self.app_handle().restart()
+        restart_app(self.app_handle())
     }
 }
 
@@ -356,9 +359,37 @@ fn update_config(
     Ok(())
 }
 
+/// 重启应用。
+/// Windows 上 single-instance 插件会让“先启动新进程、再退出旧进程”的
+/// `app.restart()` 竞态失败；这里由独立 PowerShell 等旧进程退出后再拉起。
+pub(crate) fn restart_app(app: &tauri::AppHandle<Runtime>) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+
+        if let Ok(exe) = env::current_exe() {
+            let pid = std::process::id();
+            let exe = exe.to_string_lossy().replace('\'', "''");
+            let script = format!(
+                "Start-Sleep -Seconds 1; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Process -FilePath '{exe}'"
+            );
+            let spawned = Command::new("powershell")
+                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+                .creation_flags(0x08000000)
+                .spawn();
+            if spawned.is_ok() {
+                app.app_quit();
+                return;
+            }
+        }
+    }
+    app.restart();
+}
+
 #[tauri::command]
 fn restart_self(app: tauri::AppHandle<Runtime>) {
-    app.restart()
+    restart_app(&app)
 }
 
 #[tauri::command]
@@ -556,7 +587,7 @@ async fn spawn_sidecar(
     let work_dir = if let Some(cwd_path) = cwd {
         std::path::PathBuf::from(cwd_path)
     } else {
-        resolve_data_dir()
+        app.app_data_dir()
     };
     
     // 确保工作目录存在
@@ -802,7 +833,7 @@ async fn run_sidecar_once(
     let work_dir = if let Some(cwd_path) = cwd {
         std::path::PathBuf::from(cwd_path)
     } else {
-        resolve_data_dir()
+        app.app_data_dir()
     };
     
     if !work_dir.exists() {
