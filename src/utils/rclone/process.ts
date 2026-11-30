@@ -3,8 +3,6 @@ import { Child } from '@tauri-apps/plugin-shell'
 import { rcloneInfo } from '../../services/rclone'
 import { rclone_api_noop, rclone_api_post } from './request'
 import { formatPath, getAvailablePorts } from '../index'
-import { openlistInfo } from '../../services/openlist'
-import { deleteStorage } from '../../services/storage/StorageService'
 import { nmConfig, osInfo } from '../../services/ConfigService'
 import { logger } from '../../services/LoggerService'
 import { LOCALHOST_URLS } from '../../constants'
@@ -122,7 +120,6 @@ async function startRclone() {
 }
 
 async function stopRclone() {
-  await deleteStorage(openlistInfo.markInRclone)
   await stopSidecarGracefully({
     binary: 'binaries/rclone',
     name: 'rclone',

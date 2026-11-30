@@ -9,9 +9,8 @@ import { Notification } from '@arco-design/web-react'
 import { t } from 'i18next'
 import { logger } from '../services/LoggerService'
 import { nmConfig } from '../services/ConfigService'
-import { addOpenlistInRclone } from '../utils/openlist/openlist'
-import { openlistProvidersReady, refreshOpenlistProviders } from './storage/allList'
-import { reupStorage } from '../services/storage/StorageManager'
+import { openlistProvidersReady } from './storage/allList'
+import { hooks } from '../services/hook'
 
 let componentWatchdogTimer: number | undefined
 let componentWatchdogStopping = false
@@ -48,6 +47,7 @@ export function startComponentWatchdog() {
         })
         try {
           await restartRclone()
+          await hooks.retryStartupStorageSync()
           Notification.success({
             id: 'rclone_auto_recover_ok',
             title: t('success'),
@@ -81,9 +81,7 @@ export function startComponentWatchdog() {
         await restartOpenlist()
       }
 
-      await addOpenlistInRclone()
-      await refreshOpenlistProviders()
-      await reupStorage()
+      await hooks.retryStartupStorageSync()
       if (!openlistHealthy) {
         Notification.success({
           id: 'openlist_auto_recover_ok',

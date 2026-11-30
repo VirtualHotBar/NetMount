@@ -1,7 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { openlistDataDir } from './paths'
 import { openlistInfo } from '../../services/openlist'
-import { createStorage } from '../../services/storage/StorageCreationService'
 import { nmConfig } from '../../services/ConfigService'
 import { rclone_api_post } from '../rclone/request'
 import { mergeObjects } from '../index'
@@ -161,66 +160,23 @@ async function modifyOpenlistConfig(
 }
 
 async function addOpenlistInRclone() {
-  const webdavUrl = openlistInfo.endpoint.url + '/dav'
-  const username = nmConfig.framework.openlist.user
-  const password = nmConfig.framework.openlist.password
-  const storageName = openlistInfo.markInRclone
+  if (!openlistInfo.endpoint.auth.token) throw new Error('OpenList has not authenticated')
 
-  logger.info('OpenList WebDAV Configuration', 'OpenlistUtils', {
-    storageName,
-    webdavUrl,
-    username
-  })
-  logger.info('Note: WebDAV password is the same as Web UI login password', 'OpenlistUtils')
-
-  // 可选：探测 WebDAV 端点以提供诊断信息
-  try {
-    const probeRes = await fetch(webdavUrl, {
-      method: 'OPTIONS',
-      headers: {
-        Authorization: 'Basic ' + btoa(username + ':' + password),
-      },
-    })
-    logger.info('WebDAV probe HTTP status', 'OpenlistUtils', { status: probeRes.status })
-    if (probeRes.status === 401) {
-      logger.warn('WebDAV returned 401 - Please check if user has WebDAV Read/Management permissions enabled', 'OpenlistUtils')
-    } else if (probeRes.status === 403) {
-      logger.warn('WebDAV returned 403 - Please check if user has necessary file permissions', 'OpenlistUtils')
-    } else if (probeRes.ok || probeRes.status === 207) {
-      logger.info('WebDAV endpoint appears to be accessible', 'OpenlistUtils')
-    }
-  } catch (probeError) {
-    logger.warn('WebDAV probe failed (this is normal if server is still starting)', 'OpenlistUtils', { error: probeError })
-  }
-  logger.info('WebDAV configuration complete', 'OpenlistUtils')
-
-  // 先删除可能存在的旧配置（避免端口不一致问题）
-  logger.info('Deleting old rclone storage config if exists...', 'OpenlistUtils')
-  try {
-    await rclone_api_post('/config/delete', { name: storageName }, true)
-    logger.info('Old storage config deleted (or did not exist)', 'OpenlistUtils')
-  } catch (e) {
-    // 配置可能不存在，忽略错误
-    logger.info('No old config to delete or delete failed', 'OpenlistUtils', { error: e })
-  }
-
-  // 短暂延迟确保删除生效
-  await new Promise(resolve => setTimeout(resolve, 500))
-
-  logger.info('Creating new rclone storage with updated WebDAV URL...', 'OpenlistUtils')
-  // 使用 opt.obscure = true 告诉 rclone 密码是明文需要混淆
-  await createStorage(
-    storageName,
-    'webdav',
-    {
-      url: webdavUrl,
+  const name = openlistInfo.markInRclone
+  const { user, password } = nmConfig.framework.openlist
+  const remotes = await rclone_api_post('/config/listremotes', {}, 'throw')
+  const exists = Array.isArray(remotes?.remotes) && remotes.remotes.includes(name)
+  await rclone_api_post(exists ? '/config/update' : '/config/create', {
+    name,
+    ...(exists ? {} : { type: 'webdav' }),
+    parameters: {
+      url: openlistInfo.endpoint.url + '/dav',
       vendor: 'other',
-      user: username,
+      user,
       pass: password,
     },
-    {},
-    { obscure: true }
-  )
+    opt: { obscure: true },
+  }, 'throw')
 }
 
 export {
