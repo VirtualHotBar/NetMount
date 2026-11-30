@@ -24,7 +24,7 @@ fn is_absolute_path(path: &str) -> bool {
 
 /// 修复 openlist 配置文件中的绝对路径
 /// 将来自其他设备的绝对路径转换为相对路径
-fn fix_openlist_config_paths(config_path: &Path) -> anyhow::Result<()> {
+fn fix_openlist_config_paths(config_path: &Path, data_dir: &Path) -> anyhow::Result<()> {
     // 读取配置文件
     let content = fs::read_to_string(config_path)?;
     let mut config: serde_json::Value = serde_json::from_str(&content)?;
@@ -38,7 +38,6 @@ fn fix_openlist_config_paths(config_path: &Path) -> anyhow::Result<()> {
     ];
     
     // 获取数据目录前缀（用于路径匹配）
-    let data_dir = crate::resolve_data_dir();
     let data_dir_str = data_dir.to_string_lossy().replace('\\', "/");
     
     for (parent, field) in path_fields {
@@ -124,7 +123,7 @@ fn resolve_path(app: &tauri::AppHandle<Runtime>, path: &str) -> anyhow::Result<P
 }
 
 fn app_data_dir(app: &tauri::AppHandle<Runtime>) -> anyhow::Result<PathBuf> {
-    Ok(crate::resolve_data_dir())
+    Ok(crate::resolve_data_dir_for(app))
 }
 
 #[tauri::command]
@@ -363,7 +362,7 @@ pub fn export_config(
         let options: zip::write::FileOptions<'_, ()> = zip::write::FileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
 
-        let data_dir = crate::resolve_data_dir();
+        let data_dir = crate::resolve_data_dir_for(app);
         
         // 递归添加目录内容（排除 log 目录）
         fn add_dir_to_zip(
@@ -438,7 +437,7 @@ pub fn import_config(
             .map_err(|e| anyhow::anyhow!("无效的备份文件：{}", e))?;
         
         // 获取数据目录
-        let data_dir = crate::resolve_data_dir();
+        let data_dir = crate::resolve_data_dir_for(app);
         
         // 确保数据目录存在
         fs::create_dir_all(&data_dir)?;
@@ -556,7 +555,10 @@ pub fn import_config(
         // 先修复 openlist/config.json 中的绝对路径（在 temp_dir 中）
         let temp_openlist_config_path = temp_dir.join("openlist/config.json");
         if temp_openlist_config_path.exists() {
-            fix_openlist_config_paths(&temp_openlist_config_path)?;
+            fix_openlist_config_paths(
+                &temp_openlist_config_path,
+                &crate::resolve_data_dir_for(app),
+            )?;
         }
 
         // 复制新配置到数据目录

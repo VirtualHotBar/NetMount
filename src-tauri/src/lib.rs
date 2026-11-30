@@ -38,6 +38,18 @@ fn home_dir() -> PathBuf {
     }
 }
 
+/// 获取数据目录：便携式模式为 exe 旁 `data/`，否则使用 Tauri 解析的
+/// 用户主目录（与 v1.2.4 一致，避免 USERPROFILE 与 Known Folder 不一致）。
+pub(crate) fn resolve_data_dir_for(app: &tauri::AppHandle<Runtime>) -> PathBuf {
+    if is_portable() {
+        return portable_data_dir();
+    }
+    app.path()
+        .home_dir()
+        .map(|home| home.join(".netmount"))
+        .unwrap_or_else(|_| home_dir().join(".netmount"))
+}
+
 /// 便携式模式的数据目录：`<exe_dir>/data/`
 pub(crate) fn portable_data_dir() -> PathBuf {
     env::current_exe()
@@ -119,16 +131,7 @@ impl<M: tauri::Manager<Runtime>> AppExt for M {
     }
 
     fn app_data_dir(&self) -> PathBuf {
-        if is_portable() {
-            portable_data_dir()
-        } else {
-            // 与 v1.2.4 保持一致：使用 Tauri 解析的用户主目录，
-            // 避免 USERPROFILE 与 Known Folder 不一致时配置搬家。
-            self.path()
-                .home_dir()
-                .map(|home| home.join(".netmount"))
-                .unwrap_or_else(|_| home_dir().join(".netmount"))
-        }
+        resolve_data_dir_for(self.app_handle())
     }
 
     fn app_config_file(&self) -> PathBuf {

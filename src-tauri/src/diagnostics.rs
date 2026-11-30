@@ -28,7 +28,7 @@ fn resolve_tilde(app: &tauri::AppHandle<Runtime>, path: &str) -> anyhow::Result<
 }
 
 fn app_data_dir(app: &tauri::AppHandle<Runtime>) -> anyhow::Result<PathBuf> {
-    Ok(crate::resolve_data_dir())
+    Ok(crate::resolve_data_dir_for(app))
 }
 
 fn ensure_under_app_data_dir(app: &tauri::AppHandle<Runtime>, candidate: &Path) -> anyhow::Result<()> {
