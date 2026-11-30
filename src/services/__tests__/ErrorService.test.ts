@@ -2,7 +2,9 @@
  * ErrorService 测试
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import i18next from 'i18next'
+import chinese from '../../../src-tauri/locales/zh-cn.json'
 import {
   ErrorCategory,
   ErrorSeverity,
@@ -11,6 +13,14 @@ import {
 } from '../ErrorService'
 
 describe('ErrorService', () => {
+  beforeAll(async () => {
+    await i18next.init({
+      lng: 'zh-CN',
+      resources: { 'zh-CN': { translation: chinese } },
+      keySeparator: false,
+    })
+  })
+
   beforeEach(() => {
     // 清除错误日志
     errorService.clearErrorLog()

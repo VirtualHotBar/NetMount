@@ -694,6 +694,7 @@
     "already_latest_version": "已是最新版本",
     "check_update_failed": "檢查更新失敗",
     "new_version_available": "發現新版本",
+    "download_from_github": "從 GitHub 下載",
     "download_and_install": "下載並安裝",
     "downloading": "正在下載",
     "download_complete": "下載完成",

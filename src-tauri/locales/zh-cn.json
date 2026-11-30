@@ -723,6 +723,7 @@
     "already_latest_version": "已是最新版本",
     "check_update_failed": "检查更新失败",
     "new_version_available": "发现新版本",
+    "download_from_github": "从 GitHub 下载",
     "download_and_install": "下载并安装",
     "downloading": "正在下载",
     "download_complete": "下载完成",

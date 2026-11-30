@@ -7,7 +7,6 @@ import {
   Descriptions,
   Grid,
   Link,
-  Modal,
   Notification,
   Space,
   Spin,
@@ -15,7 +14,6 @@ import {
 } from '@arco-design/web-react'
 import { hooks } from '../../services/hook'
 import { checkUpdate } from '../../controller/update/update'
-import * as shell from '@tauri-apps/plugin-shell'
 import { formatETA, formatSize } from '../../utils'
 import { useTranslation } from 'react-i18next'
 import { nmConfig } from '../../services/ConfigService'
@@ -29,12 +27,9 @@ const Col = Grid.Col
 
 let checkedUpdate: boolean = false
 
-//checkedUpdate = true;
-
 function Home_page() {
   const { t } = useTranslation()
   const { increment: incrementStats } = useStatsStore()
-  const [modal, contextHolder] = Modal.useModal()
   const [notification, noticeContextHolder] = Notification.useNotification()
   const storageList = filterHideStorage(useStorageList())
   const mountList = useMountList()
@@ -57,22 +52,8 @@ function Home_page() {
     showNotice()
 
     if (!checkedUpdate) {
-      checkUpdate(async (info, localVersions) => {
-        modal.confirm!({
-          title: t('update_available'),
-          content: (
-            <>
-              {`${t('current_version')}:${localVersions} , ${t('latest_version')}:${info.name}`}
-              <br />
-              {t('goto_the_website_get_latest_version_ask')}
-            </>
-          ),
-          onOk: () => {
-            shell.open(info.website!)
-          },
-        })
-      })
       checkedUpdate = true
+      void checkUpdate()
     }
 
     return () => {
@@ -88,7 +69,6 @@ function Home_page() {
 
   return (
     <div>
-      {contextHolder}
       {noticeContextHolder}
       <Space direction="vertical" style={{ width: '100%' }}>
         {/* <h1 style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>欢迎使用,统一管理和挂载云存储设施。</h1> */}

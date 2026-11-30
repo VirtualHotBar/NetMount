@@ -125,7 +125,7 @@ export function getParentPath(inputPath: string): string {
   }
   
   // 重新组合路径
-  return '/' + parts.join('/')
+  return (sanitized.startsWith('/') ? '/' : '') + parts.join('/')
 }
 
 /**
@@ -183,7 +183,7 @@ export function getFileExtension(inputPath: string): string {
  * @returns 连接后的路径
  * 
  * @example
- * joinPath('folder', 'subfolder', 'file.txt') // '/folder/subfolder/file.txt'
+ * joinPath('folder', 'subfolder', 'file.txt') // 'folder/subfolder/file.txt'
  * joinPath('/folder/', '/subfolder/') // '/folder/subfolder'
  */
 export function joinPath(...paths: string[]): string {

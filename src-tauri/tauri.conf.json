@@ -47,7 +47,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://api.hotpe.top/API/NetMount/TauriUpdate?target={{target}}&arch={{arch}}&current_version={{current_version}}"
+        "https://github.com/VirtualHotBar/NetMount/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJDOUJFQjJBQTRBMzY5ODQKUldTRWFhT2tLdXVidlBlVnVEWHU4bXJFWW5XMEhnVjRUbFVZc0lyTVI1R1hzajB0QUhUaGVuMWQK",
       "windows": {
