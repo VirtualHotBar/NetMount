@@ -710,7 +710,7 @@
     "please_select_cache_dir": "Please select a cache directory",
     "select": "Select",
     "ask_restartself": "Do you want to restart the software?",
-    "after_changing_the_cache_directory_tips": "After changing the cache directory, please manually clear the old cache directory and restart the software for it to take effect.",
+    "after_changing_the_cache_directory_tips": "Wait for all pending uploads to finish before restarting. Keep the previous cache directory until those files are uploaded.",
     "log_dir": "Log Directory",
     "please_select_log_dir": "Please select a log directory",
     "after_changing_the_log_directory_tips": "After changing the log directory, restart the software for it to take effect.",

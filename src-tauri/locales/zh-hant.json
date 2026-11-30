@@ -681,7 +681,7 @@
     "please_select_cache_dir": "請選擇緩存路徑",
     "select": "選擇",
     "ask_restartself": "是否重啓軟件？",
-    "after_changing_the_cache_directory_tips": "更改緩存目錄後，請手動清理舊緩存目錄，重啓軟件以生效。",
+    "after_changing_the_cache_directory_tips": "請確認待上傳佇列中的檔案已全部上傳，再重新啟動應用程式。上傳完成前請保留原快取目錄。",
     "log_dir": "日誌目錄",
     "please_select_log_dir": "請選擇日誌目錄",
     "after_changing_the_log_directory_tips": "更改日誌目錄後，重啓軟件以生效。",

@@ -710,7 +710,7 @@
     "please_select_cache_dir": "请选择缓存目录",
     "select": "选择",
     "ask_restartself": "是否重启软件？",
-    "after_changing_the_cache_directory_tips": "更改缓存目录后，请手动清理旧缓存目录，重启软件以生效。",
+    "after_changing_the_cache_directory_tips": "请确认待上传队列中的文件已全部上传，再重启应用。上传完成前请保留原缓存目录。",
     "log_dir": "日志目录",
     "please_select_log_dir": "请选择日志目录",
     "after_changing_the_log_directory_tips": "更改日志目录后，重启软件以生效。",
