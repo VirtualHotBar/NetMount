@@ -757,6 +757,7 @@
     "export_config_description": "Package current configuration into a ZIP file",
     "export": "Export",
     "config_exported": "Configuration exported",
+    "config_restored": "Configuration restored. Previous configuration backed up to {{backup}}",
     "import_config": "Import Configuration",
     "import_config_description": "Restore configuration from ZIP file",
     "import": "Import",

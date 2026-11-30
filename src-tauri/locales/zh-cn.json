@@ -757,6 +757,7 @@
     "export_config_description": "将当前配置打包为 ZIP 文件",
     "export": "导出",
     "config_exported": "配置已导出",
+    "config_restored": "已恢复配置。原配置备份位于 {{backup}}",
     "import_config": "导入配置",
     "import_config_description": "从 ZIP 文件恢复配置",
     "import": "导入",

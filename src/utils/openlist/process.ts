@@ -12,22 +12,24 @@ import {
 } from './openlist'
 import { openlist_api_ping } from './request'
 import { addParams, openlistDataDir } from './paths'
-import { openlistLogFile } from '../netmountPaths'
+import { activeCacheDir, openlistLogFile } from '../netmountPaths'
 import { restartSidecar, startSidecarAndWait, stopSidecarGracefully } from '../sidecarService'
 import { parseExtraCliArgs } from '../cliArgs'
 
-async function startOpenlist() {
+async function startOpenlist(reuseEndpoint = false) {
+  openlistInfo.endpoint.auth.token = ''
   //设置默认临时(缓存)目录
   openlistInfo.openlistConfig.temp_dir = formatPath(
-    nmConfig.settings.path.cacheDir + '/openlist/',
+    activeCacheDir() + '/openlist/',
     osInfo.osType === 'windows'
   )
 
-  //自动分配端口
-  openlistInfo.openlistConfig.scheme!.http_port = (await getAvailablePorts(2))[1]!
-
-  openlistInfo.endpoint.url =
-    `${LOCALHOST_URLS.OPENLIST}:${openlistInfo.openlistConfig.scheme?.http_port || 5573}`
+  if (!reuseEndpoint || !openlistInfo.endpoint.url) {
+    const port = (await getAvailablePorts(2))[1]
+    if (!port) throw new Error('No available port for OpenList')
+    openlistInfo.openlistConfig.scheme!.http_port = port
+    openlistInfo.endpoint.url = `${LOCALHOST_URLS.OPENLIST}:${port}`
+  }
   logger.info('OpenList will start on port', 'OpenList', { port: openlistInfo.openlistConfig.scheme?.http_port })
   logger.info('OpenList endpoint URL', 'OpenList', { url: openlistInfo.endpoint.url })
 
@@ -47,7 +49,6 @@ async function startOpenlist() {
     ...addParams(),
     ...parseExtraCliArgs(nmConfig.framework.openlist.extraArgs),
   ]
-  logger.info('OpenList start args', 'OpenList', { args })
 
   // 使用 Rust 端启动 sidecar，确保由主进程创建
   // 传入数据目录作为工作目录，确保 openlist 能正确找到数据库文件
@@ -72,21 +73,22 @@ async function startOpenlist() {
   openlistInfo.process.logFile = openlistLogFile()
   logger.info('openlist spawned from Rust', 'OpenList', { pid })
 
-  // 服务启动后再获取 token；若失败则尝试重置密码后重试一次
   try {
-    openlistInfo.endpoint.auth.token = await getOpenlistToken()
-  } catch (e) {
-    logger.warn('OpenList token fetch failed, trying to reset password and retry', 'OpenList', { error: e })
-    await setOpenlistPass(nmConfig.framework.openlist.password)
-    openlistInfo.endpoint.auth.token = await getOpenlistToken()
+    // Reauthenticate after a restart. A successful HTTP ping does not imply a valid admin session.
+    try {
+      await getOpenlistToken()
+    } catch {
+      // On a new profile the admin account may only exist after server startup.
+      await setOpenlistPass(nmConfig.framework.openlist.password)
+      await getOpenlistToken()
+    }
+    await ensureOpenlistWebdavPermissions(nmConfig.framework.openlist.user)
+    openlistInfo.endpoint.auth.token = ''
+    await getOpenlistToken()
+  } catch (error) {
+    await stopOpenlist()
+    throw error
   }
-
-  // OpenList v4 默认可能未启用 WebDAV 权限，导致 rclone 访问 /dav 出现 403
-  await ensureOpenlistWebdavPermissions(nmConfig.framework.openlist.user)
-
-  // OpenList 在用户更新后可能使旧 token 失效（PwdTS 变化），这里强制刷新一次 token
-  openlistInfo.endpoint.auth.token = ''
-  openlistInfo.endpoint.auth.token = await getOpenlistToken()
 }
 
 async function stopOpenlist() {
@@ -95,10 +97,11 @@ async function stopOpenlist() {
     name: 'openlist',
   })
   openlistInfo.process.child = undefined
+  openlistInfo.endpoint.auth.token = ''
 }
 
 async function restartOpenlist() {
-  await restartSidecar(stopOpenlist, startOpenlist)
+  await restartSidecar(stopOpenlist, () => startOpenlist(true))
 }
 
 export { addParams, startOpenlist, stopOpenlist, openlistDataDir, restartOpenlist }

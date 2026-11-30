@@ -24,7 +24,10 @@ export const roConfig = {
   },
   env: {
     path: {
-      homeDir: '~' as string,
+      homeDir: '~',
+    dataDir: '',
+    defaultCacheDir: '',
+    activeCacheDir: '',
     },
   },
   options: {
@@ -70,8 +73,12 @@ export const roConfig = {
 // Runtime-mutable environment data (separated from roConfig to avoid as const)
 export const runtimeEnv = {
   path: {
-    homeDir: '~' as string,
+    homeDir: '~',
+    dataDir: '',
+    defaultCacheDir: '',
+    activeCacheDir: '',
   },
+  portable: false,
 }
 
 // Keep env accessible on roConfig for backward compatibility (proxied getter)

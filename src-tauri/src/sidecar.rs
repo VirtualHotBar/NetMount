@@ -1,5 +1,8 @@
 use std::sync::Mutex;
 use std::collections::HashMap;
+use std::fs;
+use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Seek, Write};
+use std::path::Path;
 
 lazy_static::lazy_static! {
     static ref SIDECAR_CHILDREN: Mutex<HashMap<String, u32>> = Mutex::new(HashMap::new());
@@ -83,18 +86,7 @@ pub fn init_job_object() -> Result<(), String> {
         let mut job_handle = JOB_HANDLE.lock().unwrap();
         *job_handle = Some(job);
         
-        // 将主进程也加入 Job Object，这样任务管理器才能正确显示进程树
-        unsafe {
-            use winapi::um::processthreadsapi::GetCurrentProcess;
-            let current_process = GetCurrentProcess();
-            let result = AssignProcessToJobObject(job as *mut _, current_process);
-            if result == 0 {
-                eprintln!("Warning: Failed to assign main process to job object");
-            } else {
-                println!("Main process assigned to job object");
-            }
-        }
-        
+        // Keep the app out of the sidecar job so restart helpers can outlive it.
         // 设置主进程的 App User Model ID（Win11 任务管理器分组）
         unsafe {
             // 直接使用 FFI 声明，因为 winapi crate 的 feature 可能不完整
@@ -130,6 +122,13 @@ pub fn register_sidecar_pid(name: &str, pid: u32) {
         } else {
             println!("Process {} ({}) assigned to job object", name, pid);
         }
+    }
+}
+
+pub fn forget_sidecar_pid(name: &str, pid: u32) {
+    let mut children = SIDECAR_CHILDREN.lock().unwrap();
+    if children.get(name).copied() == Some(pid) {
+        children.remove(name);
     }
 }
 
@@ -196,6 +195,73 @@ pub fn kill_all_sidecars() {
         }
         
         println!("Killed sidecar: {} (PID: {})", name, pid);
+    }
+}
+
+/// Remove argv written by previous NetMount versions while retaining the diagnostic log.
+pub fn redact_legacy_arguments(path: &Path) -> anyhow::Result<()> {
+    let source = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut input = BufReader::new(source);
+    if !redact_argument_records(&mut input, &mut std::io::sink())? {
+        return Ok(());
+    }
+    input.rewind()?;
+    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Log has no parent directory"))?;
+    let temporary = tempfile::NamedTempFile::new_in(parent)?;
+    let mut output = BufWriter::new(temporary.as_file());
+    redact_argument_records(&mut input, &mut output)?;
+    output.flush()?;
+    drop(output);
+    drop(input);
+    temporary.as_file().sync_all()?;
+    temporary.persist(path)?;
+    Ok(())
+}
+
+fn redact_argument_records(
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> std::io::Result<bool> {
+    let mut changed = false;
+    let mut line = Vec::new();
+    let mut previous_header = false;
+    let mut previous_path = false;
+    while input.read_until(b'\n', &mut line)? != 0 {
+        if previous_path && line.starts_with(b"args: ") && line != b"args: [redacted]\n" {
+            output.write_all(b"args: [redacted]\n")?;
+            changed = true;
+        } else {
+            output.write_all(&line)?;
+        }
+        previous_path = previous_header && line.starts_with(b"path: ");
+        previous_header = [
+            b"=== spawn rclone ===".as_slice(),
+            b"=== spawn openlist ===".as_slice(),
+            b"=== run once rclone ===".as_slice(),
+            b"=== run once openlist ===".as_slice(),
+        ].iter().any(|header| line.strip_suffix(b"\n").unwrap_or(&line) == *header);
+        line.clear();
+    }
+    Ok(changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removes_only_arguments_logged_by_netmount() {
+        let mut input = &b"\n=== spawn rclone ===\npath: component\nargs: private value\n\nargs: unrelated\n"[..];
+        let mut output = Vec::new();
+        assert!(redact_argument_records(&mut input, &mut output).unwrap());
+        assert_eq!(&output, b"\n=== spawn rclone ===\npath: component\nargs: [redacted]\n\nargs: unrelated\n");
+        let mut next_output = Vec::new();
+        assert!(!redact_argument_records(&mut output.as_slice(), &mut next_output).unwrap());
+        assert_eq!(output, next_output);
     }
 }
 

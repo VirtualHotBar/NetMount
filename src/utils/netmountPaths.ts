@@ -2,11 +2,15 @@ import { nmConfig, osInfo, runtimeEnv } from '../services/ConfigService'
 import { formatPath } from './format'
 
 function netmountDataDir(): string {
-  return formatPath(runtimeEnv.path.homeDir + '/.netmount/', osInfo.platform === 'windows')
+  return formatPath(runtimeEnv.path.dataDir || (runtimeEnv.path.homeDir + '/.netmount/'), osInfo.platform === 'windows')
 }
 
 function defaultCacheDir(): string {
-  return formatPath(runtimeEnv.path.homeDir + '/.cache/netmount', osInfo.platform === 'windows')
+  return formatPath(runtimeEnv.path.defaultCacheDir || (runtimeEnv.path.homeDir + '/.cache/netmount'), osInfo.platform === 'windows')
+}
+
+function activeCacheDir(): string {
+  return runtimeEnv.path.activeCacheDir || nmConfig.settings.path.cacheDir || defaultCacheDir()
 }
 
 function rcloneConfigFile(): string {
@@ -46,11 +50,12 @@ function defaultTransferDir(): string {
   if (nmConfig.settings.path.transferDir) {
     return formatPath(nmConfig.settings.path.transferDir, osInfo.platform === 'windows')
   }
-  const cacheBase = nmConfig.settings.path.cacheDir || defaultCacheDir()
+  const cacheBase = activeCacheDir()
   return formatPath(cacheBase + '/rclone-temp/', osInfo.platform === 'windows')
 }
 
 export {
+  activeCacheDir,
   defaultCacheDir,
   defaultTransferDir,
   netmountDataDir,

@@ -13,9 +13,8 @@ async function updateOpenlistStorageInfoList() {
   try {
     const response = await openlist_api_get('/api/admin/driver/list')
 
-    if (!response.data) {
-      logger.error('Failed to get driver list: no data in response', undefined, 'OpenListProviders', { response })
-      return []
+    if (response.code !== 200 || !response.data) {
+      throw new Error('OpenList did not return a driver list')
     }
 
     const openlistProviders = normalizeDriverList(response.data)
@@ -23,7 +22,7 @@ async function updateOpenlistStorageInfoList() {
 
     if (Object.keys(openlistProviders).length === 0) {
       logger.info('Driver list normalization failed, trying fallback approach...', 'OpenListProviders')
-      return await updateOpenlistStorageInfoListFallback()
+      return updateOpenlistStorageInfoListFallback()
     }
 
     for (const key in openlistProviders) {
@@ -171,11 +170,14 @@ async function updateOpenlistStorageInfoList() {
       }
     }
 
+    if (!openlistStorageInfoList.length) {
+      throw new Error('OpenList driver list is empty')
+    }
     logger.info(`Successfully loaded ${openlistStorageInfoList.length} OpenList drivers`, 'OpenListProviders')
     return openlistStorageInfoList
   } catch (error) {
     logger.error('Failed to update OpenList storage info list:', error as Error, 'OpenListProviders')
-    return []
+    return updateOpenlistStorageInfoListFallback()
   }
 }
 
@@ -184,9 +186,8 @@ async function updateOpenlistStorageInfoListFallback(): Promise<StorageInfoType[
     logger.info('Using fallback: /api/admin/driver/names + /api/admin/driver/info', 'OpenListProviders')
 
     const namesResponse = await openlist_api_get('/api/admin/driver/names')
-    if (!namesResponse.data || !Array.isArray(namesResponse.data)) {
-      logger.error('Failed to get driver names:', undefined, 'OpenListProviders', { response: namesResponse })
-      return []
+    if (namesResponse.code !== 200 || !Array.isArray(namesResponse.data)) {
+      throw new Error('OpenList did not return driver names')
     }
 
     const openlistStorageInfoList: StorageInfoType[] = []
@@ -196,7 +197,7 @@ async function updateOpenlistStorageInfoListFallback(): Promise<StorageInfoType[
         const infoResponse = await openlist_api_get('/api/admin/driver/info', {
           driver: driverName,
         })
-        if (!infoResponse.data) {
+        if (infoResponse.code !== 200 || !infoResponse.data) {
           logger.warn(`Failed to get info for driver ${driverName}`, 'OpenListProviders')
           continue
         }
@@ -282,11 +283,12 @@ async function updateOpenlistStorageInfoListFallback(): Promise<StorageInfoType[
       }
     }
 
+    if (!openlistStorageInfoList.length) throw new Error('OpenList driver list is empty')
     logger.info(`Fallback: Successfully loaded ${openlistStorageInfoList.length} OpenList drivers`, 'OpenListProviders')
     return openlistStorageInfoList
   } catch (error) {
     logger.error('Fallback approach also failed:', error as Error, 'OpenListProviders')
-    return []
+    throw error
   }
 }
 

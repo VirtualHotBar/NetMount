@@ -18,68 +18,42 @@ import { invoke } from '@tauri-apps/api/core'
 
 type SetStartStrFn = (str: string) => void
 
-/**
- * 验证并修复配置中的路径
- * 当 Windows 用户名变更时，旧路径可能失效
- */
-async function validateAndFixPaths(): Promise<void> {
-  const currentHome = runtimeEnv.path.homeDir
-  
-  // 检查缓存目录是否可用。
-  // 用户刚设置的目录可能尚不存在，应先尝试创建；只有创建失败
-  // （盘符不存在/无权限）时才回退到默认值，避免每次重启都被重置。
-  if (nmConfig.settings.path.cacheDir) {
-    const cacheDir = nmConfig.settings.path.cacheDir
-    try {
-      await invoke('fs_make_dir', { path: cacheDir })
-    } catch (e) {
-      logger.warn(
-        `Failed to create cache directory: ${cacheDir}, resetting to default`,
-        'MainInit',
-        { error: e }
-      )
-      nmConfig.settings.path.cacheDir = undefined
-    }
-  }
-  
-  // 确保 homeDir 是有效的
-  if (!currentHome || currentHome === '~') {
-    logger.warn('Home directory not resolved, using fallback', 'MainInit')
-    runtimeEnv.path.homeDir = await homeDir()
-  }
-  
-  // 检查挂载路径是否包含旧的用户名路径
-  // 当 Windows 用户名变更时，挂载路径可能失效
-  if (nmConfig.mount && nmConfig.mount.lists) {
-    for (const mount of nmConfig.mount.lists) {
-      const mountPath = mount.mountPath
-      if (!mountPath) continue
-      const hasUsersSegment =
-        mountPath.includes('/Users/') || mountPath.includes('\\Users\\')
-      if (!hasUsersSegment) continue
+interface AppPaths {
+  dataDir: string
+  cacheDir: string
+  portable: boolean
+}
 
-      // 检查挂载路径是否包含当前用户的 home 目录
-      const normalizedHome = currentHome.replace(/\\/g, '/').toLowerCase()
-      const normalizedMount = mountPath.replace(/\\/g, '/').toLowerCase()
-      if (!normalizedMount.startsWith(normalizedHome)) {
-        logger.warn(`Mount path may contain old username: ${mountPath}`, 'MainInit')
-      }
-    }
+async function initializeCache(): Promise<void> {
+  const configured = nmConfig.settings.path.cacheDir
+  const fallback = defaultCacheDir()
+  runtimeEnv.path.activeCacheDir = configured || fallback
+  try {
+    await invoke('fs_make_dir', { path: runtimeEnv.path.activeCacheDir })
+  } catch (error) {
+    logger.warn('Configured cache directory unavailable', 'MainInit', {
+      path: runtimeEnv.path.activeCacheDir,
+      error,
+    })
+    if (!configured || configured === fallback) throw error
+    runtimeEnv.path.activeCacheDir = fallback
+    await invoke('fs_make_dir', { path: fallback })
   }
 }
 
 export async function init(setStartStr: SetStartStrFn) {
   setStartStr(t('init'))
-  runtimeEnv.path.homeDir = await homeDir()
+  const [home, paths] = await Promise.all([homeDir(), invoke<AppPaths>('get_app_paths')])
+  runtimeEnv.path.homeDir = home
+  runtimeEnv.path.dataDir = paths.dataDir
+  runtimeEnv.path.defaultCacheDir = paths.cacheDir
+  runtimeEnv.portable = paths.portable
   listenWindow()
 
   await getOsInfo()
 
   setStartStr(t('read_config'))
   await readNmConfig()
-
-  // 验证并修复可能失效的路径（如 Windows 用户名变更后）
-  await validateAndFixPaths()
 
   if (nmConfig.settings.language) {
     await setLocalized(nmConfig.settings.language)
@@ -93,16 +67,7 @@ export async function init(setStartStr: SetStartStrFn) {
     await setLocalized(nmConfig.settings.language)
   }
 
-  if (!nmConfig.settings.path.cacheDir) {
-    nmConfig.settings.path.cacheDir = defaultCacheDir()
-  }
-
-  // 确保缓存目录存在
-  try {
-    await invoke('fs_make_dir', { path: nmConfig.settings.path.cacheDir })
-  } catch (e) {
-    logger.warn(`Failed to create cache directory: ${nmConfig.settings.path.cacheDir}`, 'MainInit', { error: e })
-  }
+  await initializeCache()
 
   setThemeMode(nmConfig.settings.themeMode)
 

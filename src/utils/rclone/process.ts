@@ -8,7 +8,7 @@ import { deleteStorage } from '../../services/storage/StorageService'
 import { nmConfig, osInfo } from '../../services/ConfigService'
 import { logger } from '../../services/LoggerService'
 import { LOCALHOST_URLS } from '../../constants'
-import { netmountLogDir, rcloneConfigFile, rcloneLogFile } from '../netmountPaths'
+import { activeCacheDir, netmountLogDir, rcloneConfigFile, rcloneLogFile } from '../netmountPaths'
 import { restartSidecar, startSidecarAndWait, stopSidecarGracefully } from '../sidecarService'
 import { parseExtraCliArgs } from '../cliArgs'
 import { getRcloneNetworkArgs } from './runtimeArgs'
@@ -43,7 +43,7 @@ async function startRclone() {
   }
 
   //设置缓存目录和临时目录（分离以避免临时文件污染缓存）
-  const cacheBase = nmConfig.settings.path.cacheDir
+  const cacheBase = activeCacheDir()
   rcloneInfo.localArgs.path.tempDir = formatPath(
     cacheBase + '/rclone/',
     osInfo.osType === 'windows'

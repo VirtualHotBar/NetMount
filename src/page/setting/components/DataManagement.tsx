@@ -6,8 +6,8 @@
 import { useState } from 'react'
 import { Button, Message, Modal, Space, Tooltip, Progress } from '@arco-design/web-react'
 import { useTranslation } from 'react-i18next'
-import * as dialog from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
+import { pauseComponentWatchdog, startComponentWatchdog } from '../../../controller/componentWatchdog'
 import { importAlistConfig } from '../../../services/storage/AlistImportService'
 
 export function DataManagement(): JSX.Element {
@@ -18,10 +18,10 @@ export function DataManagement(): JSX.Element {
   const handleExport = async () => {
     try {
       const ts = new Date().toISOString().replace(/[:.]/g, '-')
-      const path = await dialog.save({
+      const path = await invoke<string | null>('choose_config_file', {
+        mode: 'export',
         title: t('export_config'),
-        defaultPath: `netmount-config-${ts}.zip`,
-        filters: [{ name: 'Zip', extensions: ['zip'] }],
+        defaultName: `netmount-config-${ts}.zip`,
       })
       if (!path) return
       const out = await invoke<string>('export_config', { outPath: path })
@@ -34,10 +34,9 @@ export function DataManagement(): JSX.Element {
 
   const handleImport = async () => {
     try {
-      const path = await dialog.open({
+      const path = await invoke<string | null>('choose_config_file', {
+        mode: 'restore',
         title: t('import_config'),
-        multiple: false,
-        filters: [{ name: 'Zip', extensions: ['zip'] }],
       })
       if (!path) return
 
@@ -47,14 +46,12 @@ export function DataManagement(): JSX.Element {
         okButtonProps: { status: 'warning' },
         onOk: async () => {
           try {
-            await invoke('stop_components')
-            await new Promise(resolve => setTimeout(resolve, 500))
-            const result = await invoke<string>('import_config', { zipPath: path })
-            Message.success(result)
-            setTimeout(() => {
-              invoke('restart_self')
-            }, 1000)
+            await pauseComponentWatchdog()
+            const backup = await invoke<string>('import_config', { zipPath: path })
+            Message.success(t('config_restored', { backup }))
+            await invoke('restart_self')
           } catch (e) {
+            startComponentWatchdog()
             const msg = e instanceof Error ? e.message : String(e)
             Message.error(msg)
           }
@@ -68,10 +65,9 @@ export function DataManagement(): JSX.Element {
 
   const handleImportAlist = async () => {
     try {
-      const path = await dialog.open({
+      const path = await invoke<string | null>('choose_config_file', {
+        mode: 'importAlist',
         title: t('import_alist_config'),
-        multiple: false,
-        filters: [{ name: 'JSON', extensions: ['json'] }],
       })
       if (!path) return
 
@@ -85,7 +81,7 @@ export function DataManagement(): JSX.Element {
 
           try {
             // 读取 JSON 文件（返回已解析的 JSON 对象）
-            const jsonData = await invoke<unknown>('read_json_file', { path })
+            const jsonData = await invoke<unknown>('read_alist_config', { path })
 
             // 调用导入服务
             const result = await importAlistConfig(

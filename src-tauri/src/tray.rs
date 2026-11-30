@@ -53,7 +53,9 @@ impl Tray {
                     }
                 }
                 "restart" => {
-                    crate::restart_app(app);
+                    if let Err(error) = crate::restart_app(app) {
+                        eprintln!("NetMount restart failed: {error}");
+                    }
                 }
                 "quit" => {
                     app.app_quit();
