@@ -836,5 +836,9 @@
     "vfs_queue_pending_size": "待上传大小",
     "vfs_queue_status": "状态",
     "vfs_uploading": "上传中",
-    "vfs_waiting": "等待上传"
+    "vfs_waiting": "等待上传",
+    "network_timeout": "网络超时",
+    "rclone_io_timeout": "IO 空闲超时（秒）",
+    "rclone_connect_timeout": "连接超时（秒）",
+    "network_timeout_hint": "留空使用 rclone 默认值（IO 空闲 300 秒、连接 60 秒）。调低可让断网时更快报错，但慢速网盘可能被误判为断线；修改后需重启组件生效。"
 }

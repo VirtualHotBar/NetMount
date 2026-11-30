@@ -826,5 +826,9 @@
     "vfs_queue_pending_size": "Pending size",
     "vfs_queue_status": "Status",
     "vfs_uploading": "Uploading",
-    "vfs_waiting": "Waiting"
+    "vfs_waiting": "Waiting",
+    "network_timeout": "Network Timeouts",
+    "rclone_io_timeout": "IO idle timeout (seconds)",
+    "rclone_connect_timeout": "Connection timeout (seconds)",
+    "network_timeout_hint": "Leave empty to use rclone defaults (300s IO idle, 60s connect). Lower values make failures surface faster, but may abort slow remotes; restart components after changing."
 }

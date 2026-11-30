@@ -124,6 +124,38 @@ export function AdvancedSettings(): JSX.Element {
           </div>
         </Collapse.Item>
 
+        <Collapse.Item name="network_timeout" header={t('network_timeout')}>
+          <FormItem label={t('rclone_io_timeout')}>
+            <InputNumber
+              value={nmConfig.framework.rclone.ioTimeoutSec}
+              min={5}
+              max={3600}
+              placeholder="300"
+              onChange={value => {
+                nmConfig.framework.rclone.ioTimeoutSec = value || undefined
+                incrementSettings()
+              }}
+              style={{ width: '12rem' }}
+            />
+          </FormItem>
+          <FormItem label={t('rclone_connect_timeout')}>
+            <InputNumber
+              value={nmConfig.framework.rclone.connectTimeoutSec}
+              min={5}
+              max={3600}
+              placeholder="60"
+              onChange={value => {
+                nmConfig.framework.rclone.connectTimeoutSec = value || undefined
+                incrementSettings()
+              }}
+              style={{ width: '12rem' }}
+            />
+          </FormItem>
+          <div style={{ fontSize: '0.75rem', color: 'var(--color-text-3)', marginTop: '0.25rem', marginBottom: '0.75rem' }}>
+            {t('network_timeout_hint')}
+          </div>
+        </Collapse.Item>
+
         <Collapse.Item name="extra_startup_args" header={t('extra_startup_args')}>
           <FormItem label={'Rclone'}>
             <Input

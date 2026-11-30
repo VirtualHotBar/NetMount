@@ -39,6 +39,8 @@ interface NMConfig {
       user: string
       password: string
       extraArgs?: string
+      ioTimeoutSec?: number
+      connectTimeoutSec?: number
     }
     openlist: {
       user: string
