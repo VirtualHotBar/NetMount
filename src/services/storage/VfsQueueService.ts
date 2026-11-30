@@ -35,6 +35,19 @@ async function getVfsUploadQueues(): Promise<VfsQueueGroup[]> {
   return groups
 }
 
+async function expediteVfsUploads(groups: VfsQueueGroup[]): Promise<void> {
+  const calls = groups.flatMap(group =>
+    group.items.map(item =>
+      rclone_api_post('/vfs/queue-set-expiry', {
+        fs: group.fs,
+        id: item.id,
+        expiry: -1000000000,
+      })
+    )
+  )
+  await Promise.all(calls)
+}
+
 function summarizeVfsQueues(groups: VfsQueueGroup[]): VfsQueueSummary {
   const items = groups.flatMap(group => group.items)
   return {
@@ -44,5 +57,5 @@ function summarizeVfsQueues(groups: VfsQueueGroup[]): VfsQueueSummary {
   }
 }
 
-export { getVfsQueue, getVfsUploadQueues, summarizeVfsQueues }
+export { getVfsQueue, getVfsUploadQueues, expediteVfsUploads, summarizeVfsQueues }
 export type { VfsQueueGroup, VfsQueueSummary }

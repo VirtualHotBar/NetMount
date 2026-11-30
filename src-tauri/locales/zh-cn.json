@@ -840,5 +840,7 @@
     "network_timeout": "网络超时",
     "rclone_io_timeout": "IO 空闲超时（秒）",
     "rclone_connect_timeout": "连接超时（秒）",
-    "network_timeout_hint": "留空使用 rclone 默认值（IO 空闲 300 秒、连接 60 秒）。调低可让断网时更快报错，但慢速网盘可能被误判为断线；修改后需重启组件生效。"
+    "network_timeout_hint": "留空使用 rclone 默认值（IO 空闲 300 秒、连接 60 秒）。调低可让断网时更快报错，但慢速网盘可能被误判为断线；修改后需重启组件生效。",
+    "vfs_queue_expedite": "全部立即上传",
+    "vfs_queue_expedite_done": "已触发上传"
 }

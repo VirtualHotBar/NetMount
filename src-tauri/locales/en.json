@@ -830,5 +830,7 @@
     "network_timeout": "Network Timeouts",
     "rclone_io_timeout": "IO idle timeout (seconds)",
     "rclone_connect_timeout": "Connection timeout (seconds)",
-    "network_timeout_hint": "Leave empty to use rclone defaults (300s IO idle, 60s connect). Lower values make failures surface faster, but may abort slow remotes; restart components after changing."
+    "network_timeout_hint": "Leave empty to use rclone defaults (300s IO idle, 60s connect). Lower values make failures surface faster, but may abort slow remotes; restart components after changing.",
+    "vfs_queue_expedite": "Upload all now",
+    "vfs_queue_expedite_done": "Uploads expedited"
 }

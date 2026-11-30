@@ -10,12 +10,15 @@ import {
   Space,
   Typography,
   Alert,
+  Button,
+  Message,
 } from '@arco-design/web-react'
 import { formatETA, formatSize } from '../../utils'
 import { NoData_module } from '../other/noData'
 import { useTranslation } from 'react-i18next'
 import { openlistInfo } from '../../services/openlist'
 import {
+  expediteVfsUploads,
   getVfsUploadQueues,
   summarizeVfsQueues,
 } from '../../services/storage/VfsQueueService'
@@ -25,6 +28,7 @@ function Transmit_page() {
   const { t } = useTranslation()
   const [transmitList, setTransmitList] = useState<RcloneTransferItem[]>([])
   const [vfsQueues, setVfsQueues] = useState<VfsQueueGroup[]>([])
+  const [expediting, setExpediting] = useState(false)
 
   useEffect(() => {
     hooks.upStats = () => {
@@ -127,6 +131,21 @@ function Transmit_page() {
         <Card title={t('vfs_queue_title')} bordered={false}>
           <Space direction="vertical" style={{ width: '100%' }}>
             <Alert type="info" content={t('vfs_queue_hint')} />
+            <Button
+              size="small"
+              loading={expediting}
+              onClick={async () => {
+                setExpediting(true)
+                try {
+                  await expediteVfsUploads(vfsQueues)
+                  Message.success(t('vfs_queue_expedite_done'))
+                } finally {
+                  setExpediting(false)
+                }
+              }}
+            >
+              {t('vfs_queue_expedite')}
+            </Button>
             <Descriptions
               colon=" :"
               data={[
