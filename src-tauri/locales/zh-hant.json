@@ -817,6 +817,12 @@
     "alist_import_success": "成功導入 {{success}}/{{total}} 個儲存",
     "alist_import_partial": "部分導入完成：{{success}} 成功，{{failed}} 失敗，共 {{total}} 個",
     "size_suffix_hint": "如: 10G, 500M, 1T",
-    "duration_suffix_hint": "如: 1h, 30m, 5s"
+    "duration_suffix_hint": "如: 1h, 30m, 5s",
+    "vfs_queue_title": "快取待上傳",
+    "vfs_queue_hint": "資源管理器顯示「完成」只代表檔案已寫入本機快取，以下檔案仍在後台上傳；關閉軟體前請等待佇列清空。",
+    "vfs_queue_files": "待上傳檔案",
+    "vfs_queue_pending_size": "待上傳大小",
+    "vfs_queue_status": "狀態",
+    "vfs_uploading": "上傳中",
+    "vfs_waiting": "等待上傳"
 }
-

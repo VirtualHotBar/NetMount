@@ -829,5 +829,12 @@
     "alist_import_success": "成功导入 {{success}}/{{total}} 个存储",
     "alist_import_partial": "部分导入完成：{{success}} 成功，{{failed}} 失败，共 {{total}} 个",
     "size_suffix_hint": "如: 10G, 500M, 1T",
-    "duration_suffix_hint": "如: 1h, 30m, 5s"
+    "duration_suffix_hint": "如: 1h, 30m, 5s",
+    "vfs_queue_title": "缓存待上传",
+    "vfs_queue_hint": "资源管理器显示“完成”只代表文件已写入本地缓存，以下文件仍在后台上传；关闭软件前请等待队列清空。",
+    "vfs_queue_files": "待上传文件",
+    "vfs_queue_pending_size": "待上传大小",
+    "vfs_queue_status": "状态",
+    "vfs_uploading": "上传中",
+    "vfs_waiting": "等待上传"
 }

@@ -15,10 +15,16 @@ import { formatETA, formatSize } from '../../utils'
 import { NoData_module } from '../other/noData'
 import { useTranslation } from 'react-i18next'
 import { openlistInfo } from '../../services/openlist'
+import {
+  getVfsUploadQueues,
+  summarizeVfsQueues,
+} from '../../services/storage/VfsQueueService'
+import type { VfsQueueGroup } from '../../services/storage/VfsQueueService'
 
 function Transmit_page() {
   const { t } = useTranslation()
   const [transmitList, setTransmitList] = useState<RcloneTransferItem[]>([])
+  const [vfsQueues, setVfsQueues] = useState<VfsQueueGroup[]>([])
 
   useEffect(() => {
     hooks.upStats = () => {
@@ -30,6 +36,33 @@ function Transmit_page() {
     }
     hooks.upStats()
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let running = false
+
+    const refresh = async () => {
+      if (running) return
+      running = true
+      try {
+        const groups = await getVfsUploadQueues()
+        if (!cancelled) {
+          setVfsQueues(groups)
+        }
+      } finally {
+        running = false
+      }
+    }
+
+    refresh()
+    const timer = window.setInterval(refresh, 2000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  const vfsSummary = summarizeVfsQueues(vfsQueues)
 
   return (
     <div style={{ margin: '0' }}>
@@ -89,6 +122,64 @@ function Transmit_page() {
           />
         </Space>
       </Card>
+
+      {vfsSummary.files > 0 && (
+        <Card title={t('vfs_queue_title')} bordered={false}>
+          <Space direction="vertical" style={{ width: '100%' }}>
+            <Alert type="info" content={t('vfs_queue_hint')} />
+            <Descriptions
+              colon=" :"
+              data={[
+                {
+                  label: t('vfs_queue_files'),
+                  value: vfsSummary.files,
+                },
+                {
+                  label: t('vfs_queue_pending_size'),
+                  value: formatSize(vfsSummary.bytes),
+                },
+                {
+                  label: t('vfs_uploading'),
+                  value: vfsSummary.uploading,
+                },
+              ]}
+            />
+            <List noDataElement={<NoData_module />}>
+              {vfsQueues.flatMap(group =>
+                group.items.map(item => (
+                  <List.Item key={`${group.fs}-${item.id}`}>
+                    <div style={{ width: '100%', display: 'flex' }}>
+                      <div style={{ width: 'calc(100% - 12rem)', overflow: 'auto' }}>
+                        <Typography.Ellipsis>{item.name}</Typography.Ellipsis>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {group.fs}
+                        </Typography.Text>
+                      </div>
+                      <div style={{ width: '12rem' }}>
+                        <Descriptions
+                          size="small"
+                          labelStyle={{ textAlign: 'right' }}
+                          colon=" :"
+                          data={[
+                            {
+                              label: t('size'),
+                              value: formatSize(item.size),
+                            },
+                            {
+                              label: t('vfs_queue_status'),
+                              value: item.uploading ? t('vfs_uploading') : t('vfs_waiting'),
+                            },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  </List.Item>
+                ))
+              )}
+            </List>
+          </Space>
+        </Card>
+      )}
       {/* <Area data={rcloneStatsHistory} xField='elapsedTime' yField='speed' height={200} />  */}
 
       <Card style={{}} title={t('transferring')} bordered={false}>

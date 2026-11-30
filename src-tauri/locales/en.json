@@ -819,6 +819,12 @@
     "alist_import_success": "Successfully imported {{success}}/{{total}} storages",
     "alist_import_partial": "Partial import completed: {{success}} succeeded, {{failed}} failed, {{total}} total",
     "size_suffix_hint": "e.g. 10G, 500M, 1T",
-    "duration_suffix_hint": "e.g. 1h, 30m, 5s"
+    "duration_suffix_hint": "e.g. 1h, 30m, 5s",
+    "vfs_queue_title": "Pending cache uploads",
+    "vfs_queue_hint": "Explorer showing \"completed\" only means the file was written to the local cache; the files below are still uploading in the background. Wait for the queue to drain before closing NetMount.",
+    "vfs_queue_files": "Pending files",
+    "vfs_queue_pending_size": "Pending size",
+    "vfs_queue_status": "Status",
+    "vfs_uploading": "Uploading",
+    "vfs_waiting": "Waiting"
 }
-
