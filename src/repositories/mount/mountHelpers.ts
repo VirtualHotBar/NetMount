@@ -1,16 +1,10 @@
-import { logger } from '../../services/LoggerService'
 import { nmConfig } from '../../services/ConfigService'
 import { rcloneInfo } from '../../services/rclone'
-import { useMountStore } from '../../stores/mountStore'
-import { hooks } from '../../services/hook'
+import { exists, mkdir } from '@tauri-apps/plugin-fs'
+import { reupMountService } from '../../services/storage/MountService'
 import { rclone_api_post } from '../../utils/rclone/request'
-import { fs_exist_dir, fs_make_dir } from '../../utils'
 import { convertStoragePath } from '../../services/storage/StorageManager'
 import type { MountListItem } from '../../type/config'
-import type { MountList } from '../../type/rclone/rcloneInfo'
-import { isMountListResponse } from '../../type/rclone/api'
-
-const mountLogger = logger.withContext('MountRepository')
 
 /**
  * 生成URL-safe的挂载点ID
@@ -42,6 +36,7 @@ export function parseMountId(id: string): { storageName: string; mountPath: stri
 export function normalizeMountPath(path: string): string {
   if (!path) return path
   let normalized = path.replace(/\\/g, '/')
+  if (/^[A-Za-z]:\/?$/.test(normalized)) return normalized.slice(0, 2).toUpperCase()
   if (normalized.length > 2 && normalized.endsWith('/') && !normalized.endsWith(':/')) {
     normalized = normalized.slice(0, -1)
   }
@@ -52,32 +47,7 @@ export function normalizeMountPath(path: string): string {
  * 刷新挂载列表（从 rclone 获取）
  */
 export async function refreshMountList(noRefreshUI?: boolean): Promise<void> {
-  const response = await rclone_api_post('/mount/listmounts')
-  
-  if (!response || !isMountListResponse(response)) {
-    mountLogger.warn('Invalid mount list response format', { response })
-    rcloneInfo.mountList = []
-    useMountStore.getState().setMountList([])
-    !noRefreshUI && hooks.upMount()
-    return
-  }
-  
-  const mountPoints = response.mountPoints
-  rcloneInfo.mountList = []
-  const newMountList: MountList[] = []
-
-  mountPoints.forEach((item) => {
-    const mountItem: MountList = {
-      storageName: item.fs,
-      mountPath: item.mountPoint,
-      mountedTime: new Date(item.mountedOn),
-    }
-    rcloneInfo.mountList.push(mountItem)
-    newMountList.push(mountItem)
-  })
-  
-  useMountStore.getState().setMountList(newMountList)
-  !noRefreshUI && hooks.upMount()
+  await reupMountService(noRefreshUI)
 }
 
 /**
@@ -85,7 +55,8 @@ export async function refreshMountList(noRefreshUI?: boolean): Promise<void> {
  */
 export async function isMounted(mountPath: string): Promise<boolean> {
   await refreshMountList(true)
-  return rcloneInfo.mountList.findIndex(item => item.mountPath === mountPath) !== -1
+  const normalized = normalizeMountPath(mountPath)
+  return rcloneInfo.mountList.some(item => normalizeMountPath(item.mountPath) === normalized)
 }
 
 /**
@@ -100,21 +71,9 @@ export function getMountConfig(mountPath: string): MountListItem | undefined {
  * 执行挂载操作
  */
 export async function performMount(mountInfo: MountListItem): Promise<void> {
-  // 非 Windows 系统需要创建目录
-  if (!rcloneInfo.version.os.toLowerCase().includes('windows')) {
-    if (!(await fs_exist_dir(mountInfo.mountPath))) {
-      try {
-        await fs_make_dir(mountInfo.mountPath)
-      } catch (e) {
-        const isMacOS = rcloneInfo.version.os.toLowerCase().includes('darwin')
-        if (isMacOS && mountInfo.mountPath.includes('/Desktop/')) {
-          throw new Error(
-            `无法创建挂载目录 "${mountInfo.mountPath}"。macOS 可能未授予桌面访问权限。` +
-            `请尝试将挂载路径改为非桌面目录（如 ~/Mounts/），或在系统设置中授予 NetMount 桌面访问权限。`
-          )
-        }
-        throw new Error(`无法创建挂载目录 "${mountInfo.mountPath}": ${e}`)
-      }
+  if (rcloneInfo.endpoint.isLocal && !rcloneInfo.version.os.toLowerCase().includes('windows')) {
+    if (!(await exists(mountInfo.mountPath))) {
+      await mkdir(mountInfo.mountPath, { recursive: true })
     }
   }
 
@@ -129,12 +88,18 @@ export async function performMount(mountInfo: MountListItem): Promise<void> {
     }
   }
 
+  const { vfsOpt, mountOpt = {} } = mountInfo.parameters ?? {}
+  const { MountType, ...rcloneMountOpt } = mountOpt
+  // FUSE-T and macFUSE use rclone's mount backend with the installed FUSE library.
+  const mountType = MountType === 'fuse-t' || MountType === 'macfuse' ? 'mount' : MountType
   try {
     await rclone_api_post('/mount/mount', {
       fs: convertStoragePath(mountInfo.storageName) || mountInfo.storageName,
       mountPoint: mountPath,
-      ...mountInfo.parameters,
-    })
+      ...(mountType ? { mountType } : {}),
+      mountOpt: rcloneMountOpt,
+      vfsOpt,
+    }, 'throw')
   } catch (e) {
     const isMacOS = rcloneInfo.version.os.toLowerCase().includes('darwin')
     const errorMsg = e instanceof Error ? e.message : String(e)
@@ -246,52 +211,20 @@ export async function performMount(mountInfo: MountListItem): Promise<void> {
  * 用于刷新操作，强制 rclone 重新从远程读取目录列表
  */
 export async function forgetAllVfsCache(): Promise<void> {
-  const mounts = rcloneInfo.mountList
-  if (mounts.length === 0) return
-
-  const forgetPromises = mounts.map(async (mount) => {
-    try {
-      await rclone_api_post('/vfs/forget', {
-        fs: convertStoragePath(mount.storageName) || mount.storageName,
-      }, true)
-    } catch {
-      // 忽略 - 非关键操作
-    }
-  })
-
-  await Promise.all(forgetPromises)
-  mountLogger.debug('VFS cache forgotten for all mounts', { count: mounts.length })
+  const storages = new Set(rcloneInfo.mountList.map(mount => mount.storageName))
+  const results = await Promise.allSettled(
+    [...storages].map(fs => rclone_api_post('/vfs/forget', { fs }, 'throw'))
+  )
+  if (results.some(result => result.status === 'rejected')) {
+    throw new Error('Could not refresh all directory caches')
+  }
 }
 
-/**
- * 执行卸载操作
- * 卸载前先清理 VFS 缓存引用，卸载后清理残留临时文件
- */
 export async function performUnmount(mountPath: string): Promise<void> {
-  // 查找对应的存储名称，用于 VFS 缓存清理
-  const mountConfig = getMountConfig(mountPath)
-  
-  // 卸载前通知 VFS 释放缓存引用
-  if (mountConfig) {
-    try {
-      await rclone_api_post('/vfs/forget', {
-        fs: convertStoragePath(mountConfig.storageName) || mountConfig.storageName,
-      }, true)
-    } catch {
-      // 忽略 - 非关键操作
-    }
-  }
-  
-  await rclone_api_post('/mount/unmount', { mountPoint: mountPath })
+  const normalized = normalizeMountPath(mountPath)
+  const activePath = rcloneInfo.mountList.find(
+    item => normalizeMountPath(item.mountPath) === normalized
+  )?.mountPath
+  await rclone_api_post('/mount/unmount', { mountPoint: activePath ?? mountPath }, 'throw')
   await refreshMountList()
-  
-  // 卸载后清理该存储的残留临时文件
-  if (mountConfig) {
-    try {
-      const { cleanupVfsCacheOnUnmount } = await import('../../utils/tempCleanup')
-      await cleanupVfsCacheOnUnmount(mountConfig.storageName)
-    } catch {
-      // 忽略 - 非关键操作
-    }
-  }
 }

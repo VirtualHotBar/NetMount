@@ -87,31 +87,32 @@ function isRcloneVersionResponse(data: unknown): data is RcloneVersionResponse {
 /**
  * Runtime type guard for MountListResponse
  */
-function isMountListResponse(data: unknown): data is MountListResponse {
-  return (
-    typeof data === 'object' &&
-    data !== null &&
-    'mountPoints' in data &&
-    Array.isArray((data as Record<string, unknown>).mountPoints) &&
-    ((data as Record<string, unknown>).mountPoints as unknown[]).every(
-      (item: unknown) =>
-        typeof item === 'object' &&
-        item !== null &&
-        'mountPoint' in item &&
-        typeof (item as Record<string, unknown>).mountPoint === 'string' &&
-        'mountedOn' in item &&
-        typeof (item as Record<string, unknown>).mountedOn === 'string' &&
-        'fs' in item &&
-        typeof (item as Record<string, unknown>).fs === 'string'
-    )
-  )
+function parseMountListResponse(data: unknown): MountListResponse | undefined {
+  if (typeof data !== 'object' || data === null || !('mountPoints' in data)) {
+    return undefined
+  }
+  if (!Array.isArray(data.mountPoints)) return undefined
+
+  const mountPoints: MountListResponse['mountPoints'] = []
+  for (const item of data.mountPoints) {
+    if (typeof item !== 'object' || item === null) return undefined
+    const fs = item.Fs ?? item.fs
+    const mountPoint = item.MountPoint ?? item.mountPoint
+    const mountedOn = item.MountedOn ?? item.mountedOn
+    if (typeof fs !== 'string' || typeof mountPoint !== 'string' || typeof mountedOn !== 'string') {
+      return undefined
+    }
+    mountPoints.push({ fs, mountPoint, mountedOn })
+  }
+
+  return { mountPoints }
 }
 
 export {
   isAsyncJobResponse,
   isJobStatusResponse,
   isRcloneVersionResponse,
-  isMountListResponse,
+  parseMountListResponse,
 }
 
 export type {

@@ -48,27 +48,25 @@ vi.mock('../../utils/rclone/request', () => ({
   rclone_api_post: vi.fn().mockResolvedValue({ mountPoints: [] }),
 }))
 
-vi.mock('../../utils', () => ({
-  fs_exist_dir: vi.fn().mockResolvedValue(true),
-  fs_make_dir: vi.fn().mockResolvedValue(undefined),
+vi.mock('@tauri-apps/plugin-fs', () => ({
+  exists: vi.fn().mockResolvedValue(true),
+  mkdir: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../../services/storage/StorageManager', () => ({
-  convertStoragePath: vi.fn().mockReturnValue('storage:'),
-}))
-
-vi.mock('../../type/rclone/api', () => ({
-  isMountListResponse: vi.fn().mockReturnValue(true),
+  convertStoragePath: () => 'storage:',
 }))
 
 describe('MountRepository', () => {
   let repository: MountRepository
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2024-01-01'))
     repository = new MountRepository()
     vi.clearAllMocks()
+    const { rclone_api_post } = await import('../../utils/rclone/request')
+    vi.mocked(rclone_api_post).mockReset().mockResolvedValue({ mountPoints: [] })
   })
 
   afterEach(() => {
@@ -81,7 +79,7 @@ describe('MountRepository', () => {
       
       vi.mocked(rclone_api_post).mockResolvedValueOnce({
         mountPoints: [
-          { fs: 'storage1', mountPoint: '/mnt/storage1', mountedOn: '2024-01-01T00:00:00Z' },
+          { Fs: 'storage1', MountPoint: '/mnt/storage1', MountedOn: '2024-01-01T00:00:00Z' },
           { fs: 'storage2', mountPoint: '/mnt/storage2', mountedOn: '2024-01-01T00:00:00Z' },
         ],
       })
@@ -98,28 +96,29 @@ describe('MountRepository', () => {
   })
 
   describe('mountStorage', () => {
-    it('should mount storage successfully', async () => {
-      const { nmConfig, saveNmConfig } = await import('../../services/ConfigService')
+    it('passes the mount backend at the top level and refreshes active mounts', async () => {
       const { rclone_api_post } = await import('../../utils/rclone/request')
-      
-      nmConfig.mount.lists = []
-      vi.mocked(rclone_api_post).mockResolvedValueOnce(undefined)
+      const { rcloneInfo } = await import('../../services/rclone')
+      vi.mocked(rclone_api_post).mockResolvedValueOnce({})
       vi.mocked(rclone_api_post).mockResolvedValueOnce({
         mountPoints: [
-          { fs: 'test-storage', mountPoint: '/mnt/test', mountedOn: '2024-01-01T00:00:00Z' },
+          { Fs: 'test-storage:', MountPoint: '/mnt/test', MountedOn: '2024-01-01T00:00:00Z' },
         ],
       })
 
       const mountInfo: MountListItem = {
         storageName: 'test-storage',
         mountPath: '/mnt/test',
-        parameters: { vfsOpt: {}, mountOpt: {} },
+        parameters: { vfsOpt: {}, mountOpt: { MountType: 'nfsmount' } },
         autoMount: false,
       }
 
       await repository.mountStorage(mountInfo)
 
-      expect(saveNmConfig).toHaveBeenCalled()
+      expect(rclone_api_post).toHaveBeenCalledWith('/mount/mount', {
+        fs: 'storage:', mountPoint: '\\mnt\\test', mountType: 'nfsmount', vfsOpt: {}, mountOpt: {},
+      }, 'throw')
+      expect(rcloneInfo.mountList[0]?.storageName).toBe('test-storage:')
     })
   })
 

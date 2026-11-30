@@ -3,9 +3,10 @@
  * 设置页面 - 模块化重构版本
  */
 
-import { Card, Message, Modal, Space } from '@arco-design/web-react'
+import { Button, Card, Message, Modal, Space } from '@arco-design/web-react'
 import { useTranslation } from 'react-i18next'
 import { readTextFileTail } from '../../utils/logs'
+import { checkUpdate } from '../../controller/update/update'
 import { showLog } from '../other/modal'
 import {
   GeneralSettings,
@@ -49,7 +50,11 @@ export default function Setting_page() {
             showLogFromFileTail={showLogFromFileTail}
           />
         </Card>
-        <Card title={t('about')} size="small">
+        <Card
+          title={t('about')}
+          size="small"
+          extra={<Button type="text" onClick={() => void checkUpdate(false)}>{t('check_for_updates')}</Button>}
+        >
           <AboutSection />
         </Card>
         <Card title={t('tools')} size="small">

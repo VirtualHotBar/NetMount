@@ -1,16 +1,19 @@
-; Custom NSIS hooks for NetMount (Tauri bundler).
-; Purpose: avoid update/upgrade failures on Windows when bundled sidecars
-; (OpenList / rclone) are still running and keep their binaries locked.
+; Windows keeps executable files locked while their processes are running.
+; Stop only the sidecars from this installation before replacing their files.
+
+!include "LogicLib.nsh"
 
 !macro NM_STOP_LOCKING_SIDECARS
-  DetailPrint "Stopping NetMount sidecars (openlist/rclone) if running..."
-
-  ; Use a simpler PowerShell command to avoid NSIS parsing issues
-  ; This command kills any rclone.exe or openlist.exe processes
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "Get-Process rclone*, openlist* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue"'
-
-  ; Give Windows a moment to release file handles before copying.
-  Sleep 1000
+  DetailPrint "Stopping sidecars from this NetMount installation..."
+  Push $0
+  System::Call 'Kernel32::SetEnvironmentVariable(t "NETMOUNT_NSIS_INSTALL_DIR", t "$INSTDIR") i.r0'
+  ${If} $0 != 0
+    ; Pass the path as data, including when the installation path has quotes.
+    nsExec::ExecToLog /TIMEOUT=15000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$binaries = [IO.Path]::GetFullPath([IO.Path]::Combine($$env:NETMOUNT_NSIS_INSTALL_DIR, 'binaries')); Get-Process -Name rclone*,openlist* -ErrorAction SilentlyContinue | ForEach-Object { try { $$binary = $$_.Path; if ($$binary -and [IO.Path]::GetDirectoryName($$binary) -ieq $$binaries -and [IO.Path]::GetFileName($$binary) -imatch '^(rclone|openlist)(-(x86_64|aarch64|i686)-pc-windows-msvc)?[.]exe$$') { $$_.Kill(); [void]$$_.WaitForExit(5000) } } catch {} }"`
+    Pop $0
+    System::Call 'Kernel32::SetEnvironmentVariable(t "NETMOUNT_NSIS_INSTALL_DIR", p 0)'
+  ${EndIf}
+  Pop $0
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL

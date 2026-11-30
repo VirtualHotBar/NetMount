@@ -90,7 +90,11 @@ export function formatPath(path: string, isWindows: boolean = false): string {
   }
 
   // 统一替换反斜杠为正斜杠，并合并多个连续的斜杠
-  let formattedPath = path.replace(/\\/g, '/').replace(/\/+/g, '/')
+  const slashPath = path.replace(/\\/g, '/')
+  if (isWindows && slashPath.startsWith('//')) {
+    return '//' + slashPath.slice(2).replace(/\/+/g, '/')
+  }
+  let formattedPath = slashPath.replace(/\/+/g, '/')
 
   if (isWindows) {
     // Windows 路径处理

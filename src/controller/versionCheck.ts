@@ -1,7 +1,7 @@
 import { rclone_api_post } from '../utils/rclone/request'
 import { openlist_api_get } from '../utils/openlist/request'
 import { rcloneInfo } from '../services/rclone'
-import { openlistInfo } from '../services/openlist'
+import { useOpenlistStore } from '../stores/useOpenlistStore'
 import { isRcloneVersionResponse } from '../type/rclone/api'
 import { RETRY_CONFIG } from '../constants'
 import { logger } from '../services/LoggerService'
@@ -26,7 +26,7 @@ export async function reupOpenlistVersion() {
       const versionData = (version.data ?? {}) as Record<string, unknown>
 
       if (version.code === 200 && versionData.value) {
-        openlistInfo.version.version = String(versionData.value)
+        useOpenlistStore.getState().setVersion({ version: String(versionData.value) })
         logger.info('OpenList version retrieved via /api/admin/setting/get', 'VersionCheck', { version: versionData.value })
         return true
       }
@@ -41,7 +41,7 @@ export async function reupOpenlistVersion() {
         const publicSettings = await openlist_api_get('/api/public/settings')
         const settingsData = (publicSettings.data ?? {}) as Record<string, unknown>
         if (settingsData.version) {
-          openlistInfo.version.version = String(settingsData.version)
+          useOpenlistStore.getState().setVersion({ version: String(settingsData.version) })
           logger.info('OpenList version retrieved via /api/public/settings', 'VersionCheck', { version: settingsData.version })
           return true
         }
@@ -57,6 +57,6 @@ export async function reupOpenlistVersion() {
   }
 
   logger.error('All version endpoints failed after max attempts', undefined, 'VersionCheck', { maxRetries: MAX_RETRIES, attempts })
-  openlistInfo.version.version = 'unknown'
+  useOpenlistStore.getState().setVersion({ version: 'unknown' })
   return false
 }

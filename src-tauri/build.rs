@@ -10,14 +10,46 @@ fn get_target_os() -> String {
         .unwrap_or_else(|_| env::consts::OS.to_string())
 }
 
-// OpenList 版本控制
-// 默认固定版本，避免 "latest" 漂移导致的接口不兼容问题
-const DEFAULT_OPENLIST_VERSION: &str = "v4.1.10";
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SidecarIntegrity {
+    rclone_version: String,
+    openlist_version: String,
+    winfsp_version: String,
+    winfsp_filename: String,
+    winfsp_sha256: String,
+    targets: std::collections::BTreeMap<String, TargetChecksums>,
+}
+
+#[derive(serde::Deserialize)]
+struct TargetChecksums {
+    rclone: AssetChecksums,
+    openlist: AssetChecksums,
+}
+
+#[derive(serde::Deserialize)]
+struct AssetChecksums {
+    archive: String,
+    binary: String,
+}
+
+fn verify_sha256(path: &Path, expected: &str) {
+    use sha2::{Digest, Sha256};
+
+    let mut file = File::open(path)
+        .unwrap_or_else(|err| panic!("Could not open {} for verification: {}", path.display(), err));
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher)
+        .unwrap_or_else(|err| panic!("Could not hash {}: {}", path.display(), err));
+    let actual = format!("{:x}", hasher.finalize());
+    assert_eq!(actual, expected, "SHA-256 mismatch for {}", path.display());
+}
 
 // Build-time env flags:
 // - NETMOUNT_OPENLIST_VERSION: override OpenList version tag (e.g. v4.1.10)
 // - NETMOUNT_SKIP_BIN_DOWNLOADS / NETMOUNT_SKIP_DOWNLOADS: disable downloading rclone/openlist/winfsp
 // - NETMOUNT_SKIP_WINFSP_DOWNLOAD: disable WinFsp download only
+// - NETMOUNT_REQUIRE_PINNED_SIDECARS: verify bundled sidecars, including cached copies
 // - NETMOUNT_GITHUB_PROXY: GitHub proxy prefix ("" or "0" to disable; default https://gh-proxy.com/)
 // - NETMOUNT_SKIP_TAURI_BUILD: skip tauri_build::try_build to avoid transient Windows file lock issues
 
@@ -25,15 +57,8 @@ const DEFAULT_OPENLIST_VERSION: &str = "v4.1.10";
 const OPENLIST_VERSION_FILE: &str = "binaries/openlist.version";
 
 struct ResBinUrls {
-    rclone: &'static str,
+    rclone: String,
     openlist: String,
-}
-
-/// 获取 OpenList 版本
-/// 优先级：环境变量 NETMOUNT_OPENLIST_VERSION > 默认版本 DEFAULT_OPENLIST_VERSION
-fn get_openlist_version() -> String {
-    env::var("NETMOUNT_OPENLIST_VERSION")
-        .unwrap_or_else(|_| DEFAULT_OPENLIST_VERSION.to_string())
 }
 
 /// 构建 OpenList 下载 URL
@@ -143,6 +168,8 @@ fn main() -> anyhow::Result<()> {
     println!("cargo:rerun-if-env-changed=NETMOUNT_SKIP_BIN_DOWNLOADS");
     println!("cargo:rerun-if-env-changed=NETMOUNT_SKIP_DOWNLOADS");
     println!("cargo:rerun-if-env-changed=NETMOUNT_SKIP_WINFSP_DOWNLOAD");
+    println!("cargo:rerun-if-env-changed=NETMOUNT_REQUIRE_PINNED_SIDECARS");
+    println!("cargo:rerun-if-changed=sidecar-integrity.json");
     println!("cargo:rerun-if-env-changed=NETMOUNT_GITHUB_PROXY");
     println!("cargo:rerun-if-env-changed=NETMOUNT_SKIP_TAURI_BUILD");
     // 交叉编译时目标架构会变化，需要重新运行 build.rs
@@ -286,70 +313,47 @@ fn check_res_bin() {
     let target_os = get_target_os();
     println!("cargo:warning=Target OS: {}, Arch: {}", target_os, arch);
 
-    // 获取 OpenList 版本
-    let openlist_version = get_openlist_version();
-    println!("cargo:warning=Building with OpenList version: {}", openlist_version);
-    
-    // 检查环境变量覆盖
-    if env::var("NETMOUNT_OPENLIST_VERSION").is_ok() {
-        println!("cargo:warning=Using OpenList version from environment variable NETMOUNT_OPENLIST_VERSION");
-    } else {
-        println!("cargo:warning=Using default OpenList version (set NETMOUNT_OPENLIST_VERSION to override)");
+    let integrity: SidecarIntegrity = serde_json::from_str(include_str!("sidecar-integrity.json"))
+        .expect("Invalid sidecar-integrity.json");
+    let target = get_target_triple();
+    let checksums = integrity.targets.get(&target);
+    let require_pinned = env_truthy("NETMOUNT_REQUIRE_PINNED_SIDECARS");
+    let openlist_version = env::var("NETMOUNT_OPENLIST_VERSION")
+        .unwrap_or_else(|_| integrity.openlist_version.clone());
+    if require_pinned {
+        assert!(checksums.is_some(), "No pinned sidecar checksums for {}", target);
+        assert_eq!(
+            openlist_version, integrity.openlist_version,
+            "OpenList version override does not match the pinned version"
+        );
     }
+    let openlist_checksums = checksums.filter(|_| openlist_version == integrity.openlist_version);
+    println!("cargo:warning=Building with OpenList version: {}", openlist_version);
 
-    let res_bin_urls = match target_os.as_str() {
-        "windows" => match arch {
-            "aarch64" | "arm64" => ResBinUrls {
-                rclone: "https://downloads.rclone.org/rclone-current-windows-arm64.zip",
-                openlist: build_openlist_url(&openlist_version, "windows", arch),
-            },
-            "x86" | "i686" => ResBinUrls {
-                rclone: "https://downloads.rclone.org/rclone-current-windows-386.zip",
-                openlist: build_openlist_url(&openlist_version, "windows", arch),
-            },
-            _ => ResBinUrls {
-                rclone: "https://downloads.rclone.org/rclone-current-windows-amd64.zip",
-                openlist: build_openlist_url(&openlist_version, "windows", arch),
-            },
-        },
-        "linux" => match arch {
-            "aarch64" | "arm64" => ResBinUrls {
-                rclone: "https://downloads.rclone.org/rclone-current-linux-arm64.zip",
-                openlist: build_openlist_url(&openlist_version, "linux", arch),
-            },
-            "arm" => ResBinUrls {
-                rclone: "https://downloads.rclone.org/rclone-current-linux-arm.zip",
-                openlist: build_openlist_url(&openlist_version, "linux", arch),
-            },
-            "x86" | "i686" => ResBinUrls {
-                rclone: "https://downloads.rclone.org/rclone-current-linux-386.zip",
-                openlist: build_openlist_url(&openlist_version, "linux", arch),
-            },
-            _ => ResBinUrls {
-                rclone: "https://downloads.rclone.org/rclone-current-linux-amd64.zip",
-                openlist: build_openlist_url(&openlist_version, "linux", arch),
-            },
-        },
-        "macos" => match arch {
-            "x86_64" => ResBinUrls {
-                rclone: "https://downloads.rclone.org/rclone-current-osx-amd64.zip",
-                openlist: build_openlist_url(&openlist_version, "macos", arch),
-            },
-            "arm64" | "aarch64" => ResBinUrls {
-                rclone: "https://downloads.rclone.org/rclone-current-osx-arm64.zip",
-                openlist: build_openlist_url(&openlist_version, "macos", arch),
-            },
-            _ => ResBinUrls {
-                rclone: "",
-                openlist: build_openlist_url(&openlist_version, "macos", arch),
-            },
-        },
-        _ => ResBinUrls {
-            rclone: "",
-            openlist: build_openlist_url(&openlist_version, &target_os, arch),
-        },
+    let rclone_platform = match (target_os.as_str(), arch) {
+        ("windows", "aarch64") => "windows-arm64",
+        ("windows", "x86") => "windows-386",
+        ("windows", "x86_64") => "windows-amd64",
+        ("linux", "aarch64") => "linux-arm64",
+        ("linux", "arm") => "linux-arm",
+        ("linux", "x86") => "linux-386",
+        ("linux", "x86_64") => "linux-amd64",
+        ("macos", "x86_64") => "osx-amd64",
+        ("macos", "aarch64") => "osx-arm64",
+        _ => "",
     };
-    
+    let res_bin_urls = ResBinUrls {
+        rclone: if rclone_platform.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "https://downloads.rclone.org/{0}/rclone-{0}-{1}.zip",
+                integrity.rclone_version, rclone_platform
+            )
+        },
+        openlist: build_openlist_url(&openlist_version, &target_os, arch),
+    };
+
     println!("cargo:warning=OpenList download URL: {}", res_bin_urls.openlist);
 
     if !Path::new(bin_path).exists() {
@@ -364,12 +368,14 @@ fn check_res_bin() {
     let skip_downloads = env_truthy("NETMOUNT_SKIP_BIN_DOWNLOADS") || env_truthy("NETMOUNT_SKIP_DOWNLOADS");
 
     if target_os == "windows" {
-        //下载winfsp
-        let winfsp_url =
-            "https://github.com/winfsp/winfsp/releases/download/v2.1/winfsp-2.1.25156.msi";
-        let winfsp_path = &format!("{}winfsp.msi", bin_path);
-        if !Path::new(winfsp_path).exists() && !skip_downloads && !env_truthy("NETMOUNT_SKIP_WINFSP_DOWNLOAD") {
-            download_with_progress(winfsp_url, winfsp_path, |total_size, downloaded| {
+        let winfsp_path = Path::new(bin_path).join("winfsp.msi");
+        if !winfsp_path.exists() && !skip_downloads && !env_truthy("NETMOUNT_SKIP_WINFSP_DOWNLOAD") {
+            let url = format!(
+                "https://github.com/winfsp/winfsp/releases/download/{}/{}",
+                integrity.winfsp_version, integrity.winfsp_filename
+            );
+            let staged = winfsp_path.with_extension("msi.part");
+            download_with_progress(&url, staged.to_str().unwrap(), |total_size, downloaded| {
                 println!(
                     "下载进度: {}/{}  {}%",
                     total_size,
@@ -378,7 +384,12 @@ fn check_res_bin() {
                 );
             })
             .unwrap_or_else(|e| panic!("Failed to download WinFsp: {}", e));
-        };
+            verify_sha256(&staged, &integrity.winfsp_sha256);
+            std::fs::rename(staged, &winfsp_path).expect("Failed to install verified WinFsp MSI");
+        }
+        if require_pinned {
+            verify_sha256(&winfsp_path, &integrity.winfsp_sha256);
+        }
     }
 
     let rclone_name = match target_os.as_str() {
@@ -403,10 +414,10 @@ Expected {} or renamed sidecar (rclone-{}).",
         clean_dir(&temp_dir).expect("Failed to prepare temp directory");
 
         // 下载 rclone
-        let zip_name: &str = &extract_filename_from_url(res_bin_urls.rclone).unwrap();
+        let zip_name: &str = &extract_filename_from_url(&res_bin_urls.rclone).unwrap();
 
         download_with_progress(
-            res_bin_urls.rclone,
+            &res_bin_urls.rclone,
             temp_dir.join(zip_name).to_str().unwrap(),
             |total_size, downloaded| {
                 println!(
@@ -418,6 +429,9 @@ Expected {} or renamed sidecar (rclone-{}).",
             },
         )
         .unwrap_or_else(|e| panic!("Failed to download rclone: {}", e));
+        if let Some(sums) = checksums {
+            verify_sha256(&temp_dir.join(zip_name), &sums.rclone.archive);
+        }
 
         // 解压 rclone
         decompress_file(
@@ -504,6 +518,9 @@ Expected {} or renamed sidecar (openlist-{}).",
             },
         )
         .unwrap_or_else(|e| panic!("Failed to download OpenList: {}", e));
+        if let Some(sums) = openlist_checksums {
+            verify_sha256(&temp_dir.join(zip_name), &sums.openlist.archive);
+        }
 
         // 解压 openlist 到临时目录
         decompress_file(temp_dir.join(zip_name).to_str().unwrap(), temp_dir.to_str().unwrap())
@@ -571,27 +588,25 @@ Expected {} or renamed sidecar (openlist-{}).",
     // 格式: name-$TARGET_TRIPLE (例如: rclone-x86_64-pc-windows-msvc.exe)
     rename_sidecar_binary(bin_path, "rclone", rclone_name);
     rename_sidecar_binary(bin_path, "openlist", openlist_name);
+
+    if require_pinned {
+        let sums = checksums.expect("Pinned target was validated");
+        verify_sha256(&sidecar_binary_path(bin_path, "rclone", rclone_name), &sums.rclone.binary);
+        verify_sha256(&sidecar_binary_path(bin_path, "openlist", openlist_name), &sums.openlist.binary);
+        record_openlist_version(&openlist_version, None);
+    }
 }
 
-/// 检查 sidecar 二进制文件是否存在（包括重命名后的文件）
+fn sidecar_binary_path(bin_path: &str, name: &str, original_name: &str) -> std::path::PathBuf {
+    let mut path = Path::new(bin_path).join(format!("{}-{}", name, get_target_triple()));
+    if let Some(extension) = Path::new(original_name).extension() {
+        path.set_extension(extension);
+    }
+    path
+}
+
 fn check_sidecar_binary_exists(bin_path: &str, name: &str, original_name: &str) -> bool {
-    let target_triple = get_target_triple();
-
-    // 获取原始文件的扩展名（如果有）
-    let ext = Path::new(original_name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("");
-
-    // 重命名后的文件名
-    let renamed_filename = if ext.is_empty() {
-        format!("{}-{}", name, target_triple)
-    } else {
-        format!("{}-{}.{}", name, target_triple, ext)
-    };
-
-    let renamed_path = Path::new(bin_path).join(&renamed_filename);
-    renamed_path.exists()
+    sidecar_binary_path(bin_path, name, original_name).is_file()
 }
 
 fn normalize_arch(arch: &str) -> String {
@@ -607,25 +622,9 @@ fn normalize_arch(arch: &str) -> String {
 }
 
 fn rename_sidecar_binary(bin_path: &str, name: &str, original_name: &str) {
-    let target_triple = get_target_triple();
-    
-    // 获取原始文件的扩展名（如果有）
-    let ext = Path::new(original_name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("");
-    
-    // 原始文件路径: binaries/rclone.exe 或 binaries/openlist.exe
     let original_path = Path::new(bin_path).join(original_name);
-    // 也检查子目录情况: binaries/openlist/openlist.exe
     let original_subdir_path = Path::new(bin_path).join(name).join(original_name);
-    // 重命名后: binaries/rclone-x86_64-pc-windows-msvc.exe 或 binaries/openlist-x86_64-pc-windows-msvc.exe
-    let renamed_filename = if ext.is_empty() {
-        format!("{}-{}", name, target_triple)
-    } else {
-        format!("{}-{}.{}", name, target_triple, ext)
-    };
-    let renamed_path = Path::new(bin_path).join(renamed_filename);
+    let renamed_path = sidecar_binary_path(bin_path, name, original_name);
 
     // 如果原始文件存在，进行重命名
     let source_path = if original_path.exists() {

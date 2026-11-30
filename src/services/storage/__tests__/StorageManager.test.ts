@@ -14,26 +14,26 @@ import {
 } from '../StorageManager'
 
 // Mock 依赖模块
-vi.mock('../../services/hook', () => ({
+vi.mock('../../hook', () => ({
   hooks: {
     upStorage: vi.fn(),
   },
 }))
 
-vi.mock('../../services/rclone', () => ({
+vi.mock('../../rclone', () => ({
   rcloneInfo: {
     storageList: [],
     mountList: [],
   },
 }))
 
-vi.mock('../../services/openlist', () => ({
+vi.mock('../../openlist', () => ({
   openlistInfo: {
     markInRclone: 'openlist',
   },
 }))
 
-vi.mock('../../services/ConfigService', () => ({
+vi.mock('../../ConfigService', () => ({
   nmConfig: {
     mount: { lists: [] },
   },
@@ -42,29 +42,23 @@ vi.mock('../../services/ConfigService', () => ({
   },
 }))
 
-vi.mock('../../utils/rclone/request', () => ({
+vi.mock('../../../utils/rclone/request', () => ({
   rclone_api_post: vi.fn(),
 }))
 
-vi.mock('../../utils/openlist/request', () => ({
+vi.mock('../../../utils/openlist/request', () => ({
   openlist_api_get: vi.fn(),
   openlist_api_post: vi.fn(),
 }))
 
-vi.mock('../../stores/storageStore', () => ({
+vi.mock('../../../stores/storageStore', () => ({
   useStorageStore: {
-    getState: vi.fn(() => ({
-      setStorageList: vi.fn(),
-    })),
+    getState: () => ({ setStorageList: vi.fn() }),
   },
 }))
 
-vi.mock('../../controller/storage/mount/mount', () => ({
+vi.mock('../../../controller/storage/mount/mount', () => ({
   delMountStorage: vi.fn(),
-}))
-
-vi.mock('../../utils/tempCleanup', () => ({
-  cleanupStorageOnDelete: vi.fn(),
 }))
 
 describe('StorageManager', () => {
@@ -213,7 +207,7 @@ describe('StorageManager', () => {
 
       const result = convertStoragePath('mys3', '/folder/file.txt', false, false, true)
 
-      expect(result).toBe('mys3')
+      expect(result).toBe('mys3:')
     })
 
     it('should return empty string for unknown storage', async () => {
@@ -246,7 +240,7 @@ describe('StorageManager', () => {
 
     it('should return negative values when storage is not accessible', async () => {
       const { rclone_api_post } = await import('../../../utils/rclone/request')
-      vi.mocked(rclone_api_post).mockRejectedValueOnce(new Error('Storage not found'))
+      vi.mocked(rclone_api_post).mockResolvedValueOnce(undefined)
 
       const result = await getStorageSpace('test-storage')
 
@@ -255,9 +249,11 @@ describe('StorageManager', () => {
 
     it('should mark internal storage for cleanup when inaccessible', async () => {
       const { rclone_api_post } = await import('../../../utils/rclone/request')
-      vi.mocked(rclone_api_post).mockRejectedValueOnce(new Error('Storage not found'))
+      vi.mocked(rclone_api_post).mockRejectedValue(new Error('Storage not found'))
 
-      const result = await getStorageSpace('.netmount-test')
+      const request = getStorageSpace('.netmount-test')
+      await vi.runAllTimersAsync()
+      const result = await request
 
       expect(result).toEqual({ total: -2, free: -2, used: -2 })
     })

@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "netmount"
-version = "1.2.6"
+version = "1.2.7"
 dependencies = [
  "anyhow",
  "anyhow-tauri",
@@ -2439,6 +2439,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "tar",
  "tauri",
  "tauri-build",
@@ -2450,6 +2451,7 @@ dependencies = [
  "tauri-plugin-shell",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tempfile",
  "tokio",
  "widestring",
  "winapi",

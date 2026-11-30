@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
-use std::{env, fs::File, ops::Deref, path::Path, sync::RwLock};
+use std::{env, fs::File, ops::Deref, path::Path, sync::{Mutex, RwLock}};
 
 use tauri::Manager;
 
@@ -44,10 +44,40 @@ pub(crate) fn resolve_data_dir_for(app: &tauri::AppHandle<Runtime>) -> PathBuf {
     if is_portable() {
         return portable_data_dir();
     }
-    app.path()
-        .home_dir()
-        .map(|home| home.join(".netmount"))
-        .unwrap_or_else(|_| home_dir().join(".netmount"))
+    installed_data_dir_for(app)
+}
+
+fn installed_data_dir_for(app: &tauri::AppHandle<Runtime>) -> PathBuf {
+    app.path().home_dir().unwrap_or_else(|_| home_dir()).join(".netmount")
+}
+
+pub(crate) fn default_cache_dir_for(app: &tauri::AppHandle<Runtime>) -> PathBuf {
+    if is_portable() {
+        portable_data_dir().join("cache")
+    } else {
+        app.path()
+            .home_dir()
+            .unwrap_or_else(|_| home_dir())
+            .join(".cache")
+            .join("netmount")
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppPaths {
+    data_dir: PathBuf,
+    cache_dir: PathBuf,
+    portable: bool,
+}
+
+#[tauri::command]
+fn get_app_paths(app: tauri::AppHandle<Runtime>) -> AppPaths {
+    AppPaths {
+        data_dir: resolve_data_dir_for(&app),
+        cache_dir: default_cache_dir_for(&app),
+        portable: is_portable(),
+    }
 }
 
 /// 便携式模式的数据目录：`<exe_dir>/data/`
@@ -84,7 +114,6 @@ pub trait AppExt {
     fn app_data_dir(&self) -> PathBuf;
     fn app_config_file(&self) -> PathBuf;
     fn app_quit(&self);
-    fn app_restart(&self);
 }
 
 impl<M: tauri::Manager<Runtime>> AppExt for M {
@@ -112,7 +141,7 @@ impl<M: tauri::Manager<Runtime>> AppExt for M {
             self.set_app_state(Locale::new(
                 config.0["settings"]
                     .get("language")
-                    .map(|item| item.as_str().unwrap())
+                    .and_then(serde_json::Value::as_str)
                     .unwrap_or_else(|| &current_locale),
             ));
             self.set_app_state(Tray::new(self.app_handle())?);
@@ -121,12 +150,8 @@ impl<M: tauri::Manager<Runtime>> AppExt for M {
     }
 
     fn write_app_config(&self, config: Config) -> anyhow::Result<()> {
+        fs::write_json_atomically(&self.app_config_file(), &config.0)?;
         self.set_app_state(config);
-        let file = File::create(self.app_config_file())?;
-        serde_json::to_writer_pretty(
-            file,
-            &self.with_app_state::<Config, _>(|config| config.0.clone()),
-        )?;
         Ok(())
     }
 
@@ -143,9 +168,6 @@ impl<M: tauri::Manager<Runtime>> AppExt for M {
         self.app_handle().exit(0)
     }
 
-    fn app_restart(&self) {
-        restart_app(self.app_handle())
-    }
 }
 
 pub trait WindowExt {
@@ -176,6 +198,11 @@ impl WindowExt for tauri::WebviewWindow<Runtime> {
 }
 
 pub fn init() -> anyhow::Result<()> {
+    #[cfg(windows)]
+    if run_restart_helper()? {
+        return Ok(());
+    }
+
     // 设置运行目录
     let exe_dir = env::current_exe()
         .expect("无法获取当前可执行文件路径")
@@ -252,9 +279,10 @@ pub fn init() -> anyhow::Result<()> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
 
-    builder.invoke_handler(tauri::generate_handler![
+    builder.manage(fs::ConfigFileGrant::default()).invoke_handler(tauri::generate_handler![
             toggle_devtools,
             get_config,
+            get_app_paths,
             update_config,
             get_language_pack,
             download_file,
@@ -277,10 +305,11 @@ pub fn init() -> anyhow::Result<()> {
             read_json_file,
             write_json_file,
             copy_file,
-            register_sidecar_pid,
             spawn_sidecar,
             run_sidecar_once,
             kill_sidecar,
+            fs::choose_config_file,
+            fs::read_alist_config,
             fs::export_config,
             fs::import_config
         ])
@@ -290,28 +319,42 @@ pub fn init() -> anyhow::Result<()> {
                 eprintln!("Failed to initialize job object: {}", e);
             }
             
-            //判断配置目录是否存在，如不存在创建配置目录
             let config_dir = app.app_data_dir();
-            if !config_dir.exists() {
-                match std::fs::create_dir_all(&config_dir) {
-                    Ok(_) => println!("创建配置目录成功"),
-                    Err(e) => {
-                        eprintln!("创建配置目录失败: {} (路径: {})", e, config_dir.display());
-                        // 尝试使用临时目录作为后备方案
-                        let fallback_dir = std::env::temp_dir().join(".netmount");
-                        if !fallback_dir.exists() {
-                            let _ = std::fs::create_dir_all(&fallback_dir);
-                        }
+            std::fs::create_dir_all(&config_dir)?;
+            let config_path = app.app_config_file();
+            match File::open(&config_path) {
+                Ok(file) => app.set_app_state(Config(serde_json::from_reader(file)?)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    // v1.2.5 wrote config.json under USERPROFILE/HOME on installed builds.
+                    // Copy it only when no config exists at the restored location.
+                    let previous_path = home_dir().join(".netmount").join("config.json");
+                    let previous_file = (!is_portable() && previous_path != config_path)
+                        .then(|| File::open(previous_path))
+                        .transpose();
+                    let config = match previous_file {
+                        Ok(Some(file)) => Config(serde_json::from_reader(file)?),
+                        Ok(None) => Config::default(),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
+                        Err(error) => return Err(error.into()),
+                    };
+                    app.write_app_config(config)?;
+                }
+                Err(error) => return Err(error.into()),
+            }
+            let legacy_data_dir = home_dir().join(".netmount");
+            let mut log_roots = vec![config_dir, installed_data_dir_for(app.handle()), legacy_data_dir];
+            log_roots.sort();
+            log_roots.dedup();
+            for dir in log_roots {
+                for log in [
+                    dir.join("log/sidecar-rclone.log"),
+                    dir.join("openlist/log/sidecar-openlist.log"),
+                ] {
+                    if let Err(error) = sidecar::redact_legacy_arguments(&log) {
+                        eprintln!("Could not redact old sidecar argument logs: {error}");
                     }
                 }
             }
-
-            //配置文件
-            if let Some(file) = File::open(app.app_config_file()).ok() {
-                app.set_app_state(Config(serde_json::from_reader(file)?))
-            } else {
-                app.write_app_config(Config::default())?
-            };
             app.update_app_config()?;
 
             //开发者工具
@@ -352,70 +395,118 @@ fn get_config(app: tauri::AppHandle<Runtime>) -> serde_json::Value {
     app.with_app_state::<Config, _>(|config| config.0.clone())
 }
 
+static CONFIG_RESTORE_IN_PROGRESS: Mutex<bool> = Mutex::new(false);
+
+pub(crate) struct ConfigRestoreGuard {
+    committed: bool,
+}
+
+impl ConfigRestoreGuard {
+    pub(crate) fn begin() -> anyhow::Result<Self> {
+        let mut restoring = CONFIG_RESTORE_IN_PROGRESS.lock().unwrap();
+        anyhow::ensure!(!*restoring, "A configuration restore is already in progress");
+        *restoring = true;
+        Ok(Self { committed: false })
+    }
+
+    pub(crate) fn commit(mut self) {
+        self.committed = true;
+    }
+}
+
+impl Drop for ConfigRestoreGuard {
+    fn drop(&mut self) {
+        if !self.committed {
+            *CONFIG_RESTORE_IN_PROGRESS.lock().unwrap() = false;
+        }
+    }
+}
+
 #[tauri::command]
 fn update_config(
     app: tauri::AppHandle<Runtime>,
     data: serde_json::Value,
 ) -> anyhow_tauri::TAResult<()> {
+    let restoring = CONFIG_RESTORE_IN_PROGRESS.lock().unwrap();
+    if *restoring {
+        return Err(anyhow::anyhow!("Restart NetMount to apply the restored configuration").into());
+    }
     app.write_app_config(Config(data))?;
     app.update_app_config()?;
     Ok(())
 }
 
-/// 重启应用。
-/// Windows 上 single-instance 插件会让“先启动新进程、再退出旧进程”的
-/// `app.restart()` 竞态失败；这里由独立 PowerShell 等旧进程退出后再拉起。
-pub(crate) fn restart_app(app: &tauri::AppHandle<Runtime>) {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        use std::process::Command;
+#[cfg(windows)]
+const RESTART_HELPER_ARG: &str = "--netmount-restart-after-exit";
 
-        if let Ok(exe) = env::current_exe() {
-            let pid = std::process::id();
-            let exe = exe.to_string_lossy().replace('\'', "''");
-            let script = format!(
-                "Start-Sleep -Seconds 1; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Process -FilePath '{exe}'"
-            );
-            let spawned = Command::new("powershell")
-                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
-                .creation_flags(0x08000000)
-                .spawn();
-            if spawned.is_ok() {
-                app.app_quit();
-                return;
+#[cfg(windows)]
+fn run_restart_helper() -> anyhow::Result<bool> {
+    use std::process::Command;
+    use winapi::um::{
+        handleapi::CloseHandle,
+        processthreadsapi::OpenProcess,
+        synchapi::WaitForSingleObject,
+        winbase::{WAIT_FAILED, WAIT_OBJECT_0},
+        winnt::SYNCHRONIZE,
+    };
+    use winapi::shared::winerror::ERROR_INVALID_PARAMETER;
+
+    let mut args = env::args_os().skip(1);
+    if !args.next().is_some_and(|arg| arg == RESTART_HELPER_ARG) {
+        return Ok(false);
+    }
+    let pid = args
+        .next()
+        .and_then(|arg| arg.to_str()?.parse::<u32>().ok())
+        .filter(|pid| *pid != 0)
+        .ok_or_else(|| anyhow::anyhow!("Missing parent process ID for restart"))?;
+    unsafe {
+        let parent = OpenProcess(SYNCHRONIZE, 0, pid);
+        if parent.is_null() {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_INVALID_PARAMETER as i32) {
+                return Err(error.into());
             }
+        } else {
+            let result = WaitForSingleObject(parent, 30_000);
+            let wait_error = std::io::Error::last_os_error();
+            CloseHandle(parent);
+            if result == WAIT_FAILED {
+                return Err(wait_error.into());
+            }
+            anyhow::ensure!(result == WAIT_OBJECT_0, "Timed out waiting for NetMount to exit");
         }
     }
+    Command::new(env::current_exe()?).args(args).spawn()?;
+    Ok(true)
+}
+
+pub(crate) fn restart_app(app: &tauri::AppHandle<Runtime>) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new(env::current_exe()?)
+            .arg(RESTART_HELPER_ARG)
+            .arg(std::process::id().to_string())
+            .args(env::args_os().skip(1))
+            .spawn()?;
+        app.app_quit();
+        Ok(())
+    }
+    #[cfg(not(windows))]
     app.restart();
 }
 
 #[tauri::command]
-fn restart_self(app: tauri::AppHandle<Runtime>) {
-    restart_app(&app)
+fn restart_self(app: tauri::AppHandle<Runtime>) -> anyhow_tauri::TAResult<()> {
+    restart_app(&app).map_err(anyhow::Error::from)?;
+    Ok(())
 }
 
 #[tauri::command]
 async fn stop_components() -> Result<(), String> {
-    use std::time::Duration;
-    
-    // 停止 rclone
-    if let Some(pid) = sidecar::get_sidecar_pid("rclone") {
-        println!("Stopping rclone (PID: {})", pid);
-        sidecar::kill_sidecar("rclone");
-        // 等待进程完全退出
-        tokio::time::sleep(Duration::from_millis(300)).await;
+    for name in ["rclone", "openlist"] {
+        kill_sidecar(name.to_owned()).await?;
     }
-    
-    // 停止 openlist
-    if let Some(pid) = sidecar::get_sidecar_pid("openlist") {
-        println!("Stopping openlist (PID: {})", pid);
-        sidecar::kill_sidecar("openlist");
-        // 等待进程完全退出
-        tokio::time::sleep(Duration::from_millis(300)).await;
-    }
-    
-    println!("All components stopped");
     Ok(())
 }
 
@@ -541,10 +632,12 @@ fn get_temp_dir() -> Result<String, String> {
         .ok_or_else(|| "Invalid temp directory path".to_string())
 }
 
-#[tauri::command]
-fn register_sidecar_pid(name: String, pid: u32) -> Result<(), String> {
-    sidecar::register_sidecar_pid(&name, pid);
-    Ok(())
+fn supported_sidecar_name(name: &str) -> Result<&'static str, String> {
+    match name {
+        "rclone" | "binaries/rclone" => Ok("rclone"),
+        "openlist" | "binaries/openlist" => Ok("openlist"),
+        _ => Err("Unknown sidecar binary".to_owned()),
+    }
 }
 
 #[tauri::command]
@@ -558,7 +651,7 @@ async fn spawn_sidecar(
     use std::io::Write as _;
     
     // 从 "binaries/rclone" 提取 "rclone"
-    let sidecar_name = name.split('/').last().unwrap_or(&name);
+    let sidecar_name = supported_sidecar_name(&name)?;
     
     // 构建 target triple（与 build.rs 保持一致）
     let target_triple = format!("{}-{}", 
@@ -609,10 +702,9 @@ async fn spawn_sidecar(
     {
         let _ = writeln!(
             f,
-            "\n=== spawn {} ===\npath: {}\nargs: {}\n",
+            "\n=== spawn {} ===\npath: {}\n",
             sidecar_name,
-            sidecar_path.display(),
-            args.join(" ")
+            sidecar_path.display()
         );
     }
     
@@ -714,6 +806,7 @@ async fn spawn_sidecar(
     tauri::async_runtime::spawn(async move {
         use tokio::io::AsyncWriteExt;
         let status = child.wait().await;
+        sidecar::forget_sidecar_pid(&name_clone_wait, pid);
         println!("[{}] terminated with status: {:?}", name_clone_wait, status);
         if let Ok(mut f) = tokio::fs::OpenOptions::new()
             .create(true)
@@ -800,7 +893,7 @@ async fn run_sidecar_once(
     use std::process::Stdio;
 
     // 从 "binaries/rclone" 提取 "rclone"
-    let sidecar_name = name.split('/').last().unwrap_or(&name);
+    let sidecar_name = supported_sidecar_name(&name)?;
 
     // 构建 target triple（与 build.rs 保持一致）
     let target_triple = format!(
@@ -854,10 +947,9 @@ async fn run_sidecar_once(
     {
         let _ = writeln!(
             f,
-            "\n=== run once {} ===\npath: {}\nargs: {}\n",
+            "\n=== run once {} ===\npath: {}\n",
             sidecar_name,
-            sidecar_path.display(),
-            args.join(" ")
+            sidecar_path.display()
         );
     }
 
@@ -875,8 +967,13 @@ async fn run_sidecar_once(
     }
 
     let child = tokio::process::Command::from(cmd)
+        .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("Failed to spawn sidecar: {}", e))?;
+    #[cfg(windows)]
+    if let Some(pid) = child.id() {
+        let _ = sidecar::assign_process_to_job(pid);
+    }
 
     let timeout_ms = timeout_ms.unwrap_or(15_000);
     let output = tokio::time::timeout(tokio::time::Duration::from_millis(timeout_ms), child.wait_with_output())
@@ -894,31 +991,27 @@ async fn run_sidecar_once(
         .open(&sidecar_log_path)
     {
         let _ = writeln!(f, "[exit] code: {}", code);
-        if !stdout.trim().is_empty() {
-            let _ = writeln!(f, "[stdout]\n{}", stdout.trim_end());
-        }
-        if !stderr.trim().is_empty() {
-            let _ = writeln!(f, "[stderr]\n{}", stderr.trim_end());
-        }
     }
 
     if output.status.success() {
         return Ok(RunSidecarOnceResult { code, stdout, stderr });
     }
 
-    let mut msg = format!("Sidecar {} exited with code {}", sidecar_name, code);
-    if !stdout.trim().is_empty() {
-        msg.push_str("\nstdout:\n");
-        msg.push_str(stdout.trim_end());
-    }
-    if !stderr.trim().is_empty() {
-        msg.push_str("\nstderr:\n");
-        msg.push_str(stderr.trim_end());
-    }
-    Err(msg)
+    Err(format!("Sidecar {sidecar_name} exited with code {code}"))
 }
 
 #[tauri::command]
-fn kill_sidecar(name: String) -> Result<bool, String> {
-    Ok(sidecar::kill_sidecar(&name))
+async fn kill_sidecar(name: String) -> Result<bool, String> {
+    let Some(pid) = sidecar::get_sidecar_pid(&name) else {
+        return Ok(false);
+    };
+    let signalled = sidecar::kill_sidecar(&name);
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while sidecar::get_sidecar_pid(&name) == Some(pid) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .map_err(|_| format!("Timed out stopping {name}"))?;
+    Ok(signalled)
 }

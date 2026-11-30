@@ -71,7 +71,8 @@ async function rclone_api_noop(): Promise<boolean> {
 async function rclone_api_post(
   path: string,
   bodyData: object = {},
-  ignoreError?: boolean
+  ignoreError?: boolean | 'throw',
+  signal?: AbortSignal
 ): Promise<RcloneApiResponse | undefined> {
   const fullPath = buildApiUrl(rcloneInfo.endpoint.url, path)
 
@@ -80,11 +81,13 @@ async function rclone_api_post(
       method: 'POST',
       headers: getRcloneApiHeaders(),
       body: JSON.stringify(bodyData),
+      signal,
     })
 
     const data = await handleApiResponse(res)
     return data
   } catch (error) {
+    if (ignoreError === 'throw') throw error
     if (!ignoreError) {
       await printError(error as Error | Response)
     }

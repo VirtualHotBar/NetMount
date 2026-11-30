@@ -351,26 +351,29 @@ function ExplorerItem() {
                   <Menu>
                     <Menu.Item
                       onClick={async () => {
+                        const failed: typeof clipList = []
+                        const errors: string[] = []
                         for (const item of clipList) {
-                          if (item.isMove) {
-                            if (item.isDir) {
-                              await moveDir(item.storageName, item.path, storageName!, path!)
-                            } else {
-                              await moveFile(item.storageName, item.path, storageName!, path!)
-                            }
-                          } else {
-                            if (item.isDir) {
-                              await copyDir(item.storageName, item.path, storageName!, path!)
-                            } else {
-                              await copyFile(item.storageName, item.path, storageName!, path!)
-                            }
+                          const transfer = item.isMove
+                            ? (item.isDir ? moveDir : moveFile)
+                            : (item.isDir ? copyDir : copyFile)
+                          try {
+                            await transfer(item.storageName, item.path, storageName!, path!)
+                          } catch (error) {
+                            failed.push(item)
+                            errors.push(error instanceof Error ? error.message : String(error))
                           }
                         }
-                        setClipList([])
-                        Notification.success({
-                          title: t('success'),
-                          content: t('transm_task_created'),
-                        })
+                        setClipList(failed)
+                        fileInfo()
+                        if (errors.length) {
+                          Notification.error({ title: t('error'), content: errors.join('\n') })
+                        } else {
+                          Notification.success({
+                            title: t('success'),
+                            content: t('transm_task_created'),
+                          })
+                        }
                       }}
                       key="p"
                       disabled={!storageName && !path}

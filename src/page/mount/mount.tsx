@@ -15,14 +15,14 @@ import { logger } from '../../services'
 import {
   delMountStorage,
   getMountStorage,
-  isMounted,
   mountStorage,
   reupMount,
   unmountStorage,
 } from '../../controller/storage/mount/mount'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { osInfo, roConfig } from '../../services/ConfigService'
+import { nmConfig, osInfo, roConfig } from '../../services/ConfigService'
+import { normalizeMountPath } from '../../repositories/mount/mountHelpers'
 import { NoData_module } from '../other/noData'
 import {
   getWinFspInstallState,
@@ -39,7 +39,13 @@ const Col = Grid.Col
 function Mount_page() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const mountList = useMountList()
+  const activeMounts = useMountList()
+  const activePaths = new Set(activeMounts.map(mount => normalizeMountPath(mount.mountPath)))
+  const configuredPaths = new Set(nmConfig.mount.lists.map(mount => normalizeMountPath(mount.mountPath)))
+  const mountList = [
+    ...nmConfig.mount.lists,
+    ...activeMounts.filter(mount => !configuredPaths.has(normalizeMountPath(mount.mountPath))),
+  ]
   const refreshMounts = useMountStore((state) => state.refreshMounts)
   const [winFspInstallState, setWinFspInstallState] = useState<boolean>()
   const [winFspInstalling, setWinFspInstalling] = useState<boolean>()
@@ -171,7 +177,7 @@ function Mount_page() {
           columns={columns}
           pagination={false}
           data={mountList.map(item => {
-            const mounted = isMounted(item.mountPath)
+            const mounted = activePaths.has(normalizeMountPath(item.mountPath))
             return {
               key: item.mountPath, // 添加唯一 key 避免 React 警告
               storageName: item.storageName,
@@ -222,7 +228,7 @@ function Mount_page() {
                       </Button>
                       <Button
                         onClick={() => {
-                          navigate('./add?edit=true&mountPath=' + item.mountPath)
+                          navigate('./add?edit=true&mountPath=' + encodeURIComponent(item.mountPath))
                         }}
                       >
                         {t('edit')}

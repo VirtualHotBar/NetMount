@@ -1,38 +1,21 @@
 import { rclone_api_post } from '../../utils/rclone/request'
-import { isMountListResponse } from '../../type/rclone/api'
-import { logger } from '../LoggerService'
+import { parseMountListResponse } from '../../type/rclone/api'
 import { useMountStore } from '../../stores/mountStore'
 import type { MountList } from '../../type/rclone/rcloneInfo'
 import { hooks } from '../hook'
 import { rcloneInfo } from '../rclone'
 
 export async function reupMountService(noRefreshUI?: boolean) {
-  const response = await rclone_api_post('/mount/listmounts')
-  
-  if (!response || !isMountListResponse(response)) {
-    logger.warn('Invalid mount list response format', 'MountService', { response })
-    rcloneInfo.mountList = []
-    useMountStore.getState().setMountList([])
-    !noRefreshUI && hooks.upMount()
-    return
-  }
-  
-  const mountPoints = response.mountPoints
+  const response = parseMountListResponse(await rclone_api_post('/mount/listmounts', {}, 'throw'))
+  if (!response) throw new Error('Invalid mount list response format')
 
-  rcloneInfo.mountList = []
-  const newMountList: MountList[] = []
+  const mounts: MountList[] = response.mountPoints.map(item => ({
+    storageName: item.fs,
+    mountPath: item.mountPoint,
+    mountedTime: new Date(item.mountedOn),
+  }))
 
-  mountPoints.forEach((item) => {
-    const name = item.fs
-    const mountItem: MountList = {
-      storageName: name,
-      mountPath: item.mountPoint,
-      mountedTime: new Date(item.mountedOn),
-    }
-    rcloneInfo.mountList.push(mountItem)
-    newMountList.push(mountItem)
-  })
-  
-  useMountStore.getState().setMountList(newMountList)
-  !noRefreshUI && hooks.upMount()
+  rcloneInfo.mountList = mounts
+  useMountStore.getState().setMountList(mounts)
+  if (!noRefreshUI) hooks.upMount()
 }

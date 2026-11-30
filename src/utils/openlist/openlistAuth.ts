@@ -1,4 +1,5 @@
 import { openlistInfo } from '../../services/openlist'
+import { useOpenlistStore } from '../../stores/useOpenlistStore'
 import { nmConfig } from '../../services/ConfigService'
 import { openlistDataDir } from './paths'
 import { runSidecarOnce } from '../sidecar'
@@ -94,7 +95,7 @@ async function getOpenlistToken(): Promise<string> {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const token = await openlist_login(username, password)
-      openlistInfo.endpoint.auth.token = token
+      useOpenlistStore.getState().updateEndpoint({ auth: { token } })
       return token
     } catch (e) {
       lastError = e

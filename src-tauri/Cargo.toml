@@ -1,7 +1,7 @@
 [package]
 name = "netmount"
 description = "NetMount"
-version = "1.2.6"
+version = "1.2.7"
 authors = ["VirtualHotBar"]
 license = "AGPL-3.0"
 repository = ""
@@ -18,6 +18,7 @@ manifest = "app.manifest"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 anyhow = "1"
+sha2 = "0.10"
 itertools = "0"
 tauri-build = { version = "2.2", features = [] }
 indicatif = "0.18.4"
@@ -52,10 +53,11 @@ tauri-plugin-autostart = "2.0.0"
 tauri-plugin-single-instance = "2.0.0"
 tauri-plugin-dialog = "2.6.0"
 lazy_static = "1.4"
+tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
-winapi = { version = "0.3.9", features = ["jobapi2", "processthreadsapi", "handleapi", "winnt", "winbase"] }
+winapi = { version = "0.3.9", features = ["jobapi2", "processthreadsapi", "handleapi", "winnt", "winbase", "synchapi", "winerror"] }
 widestring = "1.2.1"
 
 # Tauri Updater (桌面端自动更新)

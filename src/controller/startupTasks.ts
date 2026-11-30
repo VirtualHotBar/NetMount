@@ -1,6 +1,10 @@
-import { reupStorage } from '../services/storage/StorageManager'
+import { nmConfig } from '../services/ConfigService'
+import { rcloneInfo } from '../services/rclone'
+import { normalizeMountPath } from '../repositories/mount/mountHelpers'
+import { reupMountService } from '../services/storage/MountService'
+import { reupStorage, searchStorage } from '../services/storage/StorageManager'
 import { addOpenlistInRclone } from '../utils/openlist/openlist'
-import { reupMount } from './storage/mount/mount'
+import { mountStorage } from './storage/mount/mount'
 import { checkNotice } from './update/notice'
 import { updateStorageInfoList } from './storage/allList'
 import { startTaskScheduler } from './task/task'
@@ -35,20 +39,30 @@ export async function runStartupTasksInBackground() {
     }
   }
 
-  hooks.retryStartupStorageSync = async () => {
+  const refreshStoragesAndMounts = async () => {
     hooks.startup.storageSyncing = true
-    hooks.startup.storageInitFailed = false
     hooks.upStartup()
-    const refreshOk = await runStep('refresh storages and mounts', async () => {
-      await reupStorage()
-      await addOpenlistInRclone()
-      await reupMount()
-    })
+
+    const providersReady = await runStep(
+      'update storage providers',
+      updateStorageInfoList
+    )
+    const storagesReady = await runStep('refresh storages', reupStorage)
+    const bridgeReady = await runStep('connect OpenList to rclone', addOpenlistInRclone)
+    const mountsReady = await runStep('refresh mounts', reupMountService)
+    if (mountsReady) {
+      await runStep('auto mount', () => restoreAutoMounts(bridgeReady))
+    }
+
+    const refreshOk = storagesReady && bridgeReady && mountsReady && providersReady
     hooks.startup.storageInitDone = refreshOk
     hooks.startup.storageSyncing = false
     hooks.startup.storageInitFailed = !refreshOk
     hooks.upStartup()
+    if (refreshOk) failedSteps.clear()
   }
+
+  hooks.retryStartupStorageSync = refreshStoragesAndMounts
 
   await Promise.allSettled([
     runStep('check notice', async () => {
@@ -58,21 +72,22 @@ export async function runStartupTasksInBackground() {
     runStep('sync versions', async () => {
       await Promise.allSettled([reupRcloneVersion(), reupOpenlistVersion()])
     }),
-    runStep('update storage providers', updateStorageInfoList),
   ])
 
-  const refreshOk = await runStep('refresh storages and mounts', async () => {
-    await reupStorage()
-    await addOpenlistInRclone()
-    await reupMount()
-  })
-  hooks.startup.storageInitDone = refreshOk
-  hooks.startup.storageSyncing = false
-  hooks.startup.storageInitFailed = !refreshOk
-  hooks.upStartup()
-
+  await refreshStoragesAndMounts()
   await runStep('start task scheduler', startTaskScheduler)
   await runStep('main startup hooks', main)
+}
+
+async function restoreAutoMounts(openlistReady: boolean) {
+  for (const mount of nmConfig.mount.lists) {
+    if (!mount.autoMount) continue
+    const storage = searchStorage(mount.storageName)
+    if (!storage || (storage.framework === 'openlist' && !openlistReady)) continue
+    const target = normalizeMountPath(mount.mountPath)
+    if (rcloneInfo.mountList.some(active => normalizeMountPath(active.mountPath) === target)) continue
+    await mountStorage(mount)
+  }
 }
 
 async function main() {

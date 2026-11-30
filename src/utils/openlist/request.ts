@@ -126,6 +126,7 @@ async function openlist_api_get(path: string, queryData?: object): Promise<ApiRe
       }
       const res = await fetch(fullPath, {
         method: 'GET',
+        signal: AbortSignal.timeout(15_000),
         redirect: 'follow',
         headers,
       })
@@ -156,6 +157,7 @@ async function openlist_api_post(
       }
       const res = await fetch(fullPath, {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         redirect: 'follow',
         headers,
         body: bodyData ? JSON.stringify(bodyData) : null,

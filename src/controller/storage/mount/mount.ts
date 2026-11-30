@@ -56,16 +56,6 @@ function getMountStorage(mountPath: string): MountListItem | undefined {
 }
 
 /**
- * 检查挂载配置是否存在（同步版本，仅检查配置，不检查实际挂载状态）
- * 注意：此函数检查的是配置是否存在，而非实际的rclone挂载状态
- * 如需检查实际挂载状态，请使用 mountRepository.isMounted()（异步版本）
- */
-function isMounted(mountPath: string): boolean {
-  const mountList = mountRepository.getMountConfig(mountPath)
-  return mountList !== undefined
-}
-
-/**
  * 添加挂载配置
  */
 async function addMountStorage(
@@ -159,6 +149,5 @@ export {
   delMountStorage,
   editMountStorage,
   getMountStorage,
-  isMounted,
   getAvailableDriveLetter,
 }

@@ -3,13 +3,31 @@ import { updateOpenlistStorageInfoList } from './framework/openlist/providers'
 import { updateRcloneStorageInfoList } from './framework/rclone/providers'
 
 let storageInfoList: StorageInfoType[] = []
+let openlistProviders: StorageInfoType[] = []
+let rcloneProviders: StorageInfoType[] = []
+let openlistProvidersReady = false
+
+async function refreshOpenlistProviders() {
+  openlistProvidersReady = false
+  openlistProviders = await updateOpenlistStorageInfoList()
+  openlistProvidersReady = true
+  rebuildStorageInfoList()
+}
 
 async function updateStorageInfoList() {
-  storageInfoList = []
-  storageInfoList.push(
-    ...(await updateOpenlistStorageInfoList()),
-    ...(await updateRcloneStorageInfoList())
-  )
+  const results = await Promise.allSettled([
+    refreshOpenlistProviders(),
+    updateRcloneStorageInfoList().then(providers => {
+      rcloneProviders = providers
+      rebuildStorageInfoList()
+    }),
+  ])
+  const failure = results.find(result => result.status === 'rejected')
+  if (failure?.status === 'rejected') throw failure.reason
+}
+
+function rebuildStorageInfoList() {
+  storageInfoList = [...openlistProviders, ...rcloneProviders]
 
   //移除不需要的存储（一般有大写是openlist，全小写是rclone）
   const unneededStorages: string[] = [
@@ -96,7 +114,13 @@ function searchStorageInfo(v: string | undefined, displayType: boolean = false):
       }
     }
   }
-  return storageInfoList[0]!
+  return storageInfoList[0] ?? {
+    type: v ?? '',
+    framework: 'rclone',
+    label: v ?? '',
+    description: '',
+    defaultParams: { name: '', parameters: [] },
+  }
 }
 
-export { searchStorageInfo, updateStorageInfoList, storageInfoList }
+export { searchStorageInfo, updateStorageInfoList, storageInfoList, openlistProvidersReady, refreshOpenlistProviders }

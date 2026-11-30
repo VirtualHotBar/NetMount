@@ -1,11 +1,13 @@
 /**
  * TaskRepository 单元测试
- * 
+ *
  * 更新后的测试匹配重构后的 Repository API
  */
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
+import { getTaskScheduler } from '../task/taskHelpers'
 import { TaskRepository } from '../task/TaskRepository'
+import { nmConfig, saveNmConfig } from '../../services/ConfigService'
 import type { TaskListItem } from '../../type/config'
 
 // Mock 依赖模块
@@ -33,16 +35,6 @@ vi.mock('../../controller/task/runner', () => ({
   }),
 }))
 
-vi.mock('../../services/LoggerService', () => ({
-  logger: {
-    withContext: vi.fn().mockReturnValue({
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    }),
-  },
-}))
-
 describe('TaskRepository', () => {
   let repository: TaskRepository
 
@@ -50,7 +42,8 @@ describe('TaskRepository', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2024-01-01'))
     repository = new TaskRepository()
-    vi.clearAllMocks()
+    nmConfig.task = []
+    vi.mocked(saveNmConfig).mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -59,7 +52,7 @@ describe('TaskRepository', () => {
 
   describe('getAll', () => {
     it('should return all tasks', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = [
         {
           name: 'task1',
@@ -92,7 +85,7 @@ describe('TaskRepository', () => {
     })
 
     it('should return empty array when no tasks', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = []
 
       const result = await repository.getAll()
@@ -103,8 +96,7 @@ describe('TaskRepository', () => {
 
   describe('create', () => {
     it('should create task successfully', async () => {
-      const { nmConfig, saveNmConfig } = await import('../../services/ConfigService')
-      
+
       nmConfig.task = []
 
       const result = await repository.create({
@@ -126,7 +118,7 @@ describe('TaskRepository', () => {
     })
 
     it('should throw error for duplicate task name', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = [
         {
           name: 'existing-task',
@@ -150,7 +142,7 @@ describe('TaskRepository', () => {
 
   describe('getById', () => {
     it('should return task by id', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = [
         {
           name: 'task1',
@@ -178,9 +170,9 @@ describe('TaskRepository', () => {
 
   describe('executeTask', () => {
     it('should execute task successfully', async () => {
-      const { nmConfig, saveNmConfig } = await import('../../services/ConfigService')
+
       const { runTask } = await import('../../controller/task/runner')
-      
+
       const mockTask: TaskListItem = {
         name: 'test-task',
         taskType: 'copy',
@@ -199,11 +191,11 @@ describe('TaskRepository', () => {
       const result = await repository.executeTask('test-task')
 
       expect(result.success).toBe(true)
-      expect(saveNmConfig).toHaveBeenCalled()
+      expect(runTask).toHaveBeenCalledWith(mockTask)
     })
 
     it('should throw error if task not found', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = []
 
       await expect(repository.executeTask('non-existent')).rejects.toThrow('Task not found')
@@ -212,8 +204,7 @@ describe('TaskRepository', () => {
 
   describe('cancelTask', () => {
     it('should cancel task successfully', async () => {
-      const { nmConfig, saveNmConfig } = await import('../../services/ConfigService')
-      
+
       nmConfig.task = [
         {
           name: 'running-task',
@@ -229,13 +220,13 @@ describe('TaskRepository', () => {
       const result = await repository.cancelTask('running-task')
 
       expect(result).toBe(true)
-      expect(saveNmConfig).toHaveBeenCalled()
+      expect((await getTaskScheduler()).cancelTask).toHaveBeenCalledWith('running-task')
     })
   })
 
   describe('getTaskStats', () => {
     it('should return correct statistics', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = [
         {
           name: 'task1',
@@ -264,7 +255,7 @@ describe('TaskRepository', () => {
     })
 
     it('should handle empty task list', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = []
 
       const stats = await repository.getTaskStats()
@@ -276,7 +267,6 @@ describe('TaskRepository', () => {
 
   describe('update', () => {
     it('should update task in place', async () => {
-      const { nmConfig, saveNmConfig } = await import('../../services/ConfigService')
 
       nmConfig.task = [
         {
@@ -302,7 +292,7 @@ describe('TaskRepository', () => {
     })
 
     it('should throw error when trying to change task name', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = [
         {
           name: 'task1',
@@ -321,7 +311,7 @@ describe('TaskRepository', () => {
     })
 
     it('should throw error for non-existent task', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = []
 
       await expect(repository.update('non-existent', { taskType: 'sync' })).rejects.toThrow('not found')
@@ -330,8 +320,7 @@ describe('TaskRepository', () => {
 
   describe('delete', () => {
     it('should delete task successfully', async () => {
-      const { nmConfig, saveNmConfig } = await import('../../services/ConfigService')
-      
+
       nmConfig.task = [
         {
           name: 'task1',
@@ -352,7 +341,7 @@ describe('TaskRepository', () => {
     })
 
     it('should return false for non-existent task', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = []
 
       const result = await repository.delete('non-existent')
@@ -363,8 +352,7 @@ describe('TaskRepository', () => {
 
   describe('saveTaskConfig', () => {
     it('should save new task config', async () => {
-      const { nmConfig, saveNmConfig } = await import('../../services/ConfigService')
-      
+
       nmConfig.task = []
 
       const taskInfo: TaskListItem = {
@@ -385,8 +373,7 @@ describe('TaskRepository', () => {
     })
 
     it('should update existing task config', async () => {
-      const { nmConfig, saveNmConfig } = await import('../../services/ConfigService')
-      
+
       nmConfig.task = [
         {
           name: 'existing-task',
@@ -419,8 +406,7 @@ describe('TaskRepository', () => {
 
   describe('deleteTaskConfig', () => {
     it('should delete task config', async () => {
-      const { nmConfig, saveNmConfig } = await import('../../services/ConfigService')
-      
+
       nmConfig.task = [
         {
           name: 'task-to-delete',
@@ -443,7 +429,7 @@ describe('TaskRepository', () => {
 
   describe('getRunningTasks', () => {
     it('should return only running tasks', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = [
         {
           name: 'task1',
@@ -472,7 +458,7 @@ describe('TaskRepository', () => {
     })
 
     it('should return empty array when no running tasks', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = [
         {
           name: 'task1',
@@ -493,7 +479,7 @@ describe('TaskRepository', () => {
 
   describe('getPendingTasks', () => {
     it('should return only pending tasks', async () => {
-      const { nmConfig } = await import('../../services/ConfigService')
+
       nmConfig.task = [
         {
           name: 'pending1',
