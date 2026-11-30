@@ -138,12 +138,18 @@ async function modifyOpenlistConfig(
 
   // 转换数据库路径为相对路径
   if (newOpenlistConfig.database?.db_file) {
-    newOpenlistConfig.database.db_file = toRelativePath(newOpenlistConfig.database.db_file)
+    newOpenlistConfig.database = {
+      ...newOpenlistConfig.database,
+      db_file: toRelativePath(newOpenlistConfig.database.db_file),
+    }
   }
 
   // 转换日志路径为相对路径
   if (newOpenlistConfig.log?.name) {
-    newOpenlistConfig.log.name = toRelativePath(newOpenlistConfig.log.name)
+    newOpenlistConfig.log = {
+      ...newOpenlistConfig.log,
+      name: toRelativePath(newOpenlistConfig.log.name),
+    }
   }
 
   // 转换 bleve 目录路径为相对路径
