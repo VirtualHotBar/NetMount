@@ -67,12 +67,3 @@ export const LOCALHOST_URLS = {
   RCLONE: 'http://127.0.0.1',
   OPENLIST: 'http://localhost',
 } as const
-
-// ============================================
-// Rclone 网络超时（可用 extraArgs 覆盖）
-// 默认 5 分钟的空闲超时会让网络抖动时的资源管理器长时间卡死
-// ============================================
-export const RCLONE_NETWORK_CONFIG = {
-  IO_TIMEOUT: '30s',
-  CONNECT_TIMEOUT: '10s',
-} as const

@@ -11,7 +11,6 @@ import { LOCALHOST_URLS } from '../../constants'
 import { netmountLogDir, rcloneConfigFile, rcloneLogFile } from '../netmountPaths'
 import { restartSidecar, startSidecarAndWait, stopSidecarGracefully } from '../sidecarService'
 import { parseExtraCliArgs } from '../cliArgs'
-import { getRcloneNetworkArgs } from './runtimeArgs'
 import type { NMConfig } from '../../type/config'
 
 /**
@@ -87,7 +86,6 @@ async function startRclone() {
     '--temp-dir=' + rcloneTempDir,
     `--log-file=${logFile}`,
     '--log-level=INFO',
-    ...getRcloneNetworkArgs(),
   ]
 
   if (nmConfig.framework.rclone.user === '') {
