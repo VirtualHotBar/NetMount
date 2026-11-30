@@ -440,7 +440,7 @@ fn add_archive_item<W: Write + Seek>(
         if !name.ends_with(".zip") {
             let options = zip::write::SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Deflated)
-                .large_file(metadata.len() >= u32::MAX.into());
+                .large_file(metadata.len() >= u64::from(u32::MAX));
             archive.start_file(name, options)?;
             std::io::copy(&mut fs::File::open(path)?, archive)?;
         }
