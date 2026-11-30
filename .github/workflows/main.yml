@@ -367,35 +367,73 @@ jobs:
           ARCH: ${{ matrix.arch }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $ErrorActionPreference = "Stop"
           $exeExt = ".exe"
           $exeName = "NetMount"
-          
-          # 构建输出目录
-          $releaseDir = "src-tauri/target/$env:TARGET/release"
-          
-          # 创建临时打包目录
+
+          # Tauri 原生编译输出到 target/release/，交叉编译输出到 target/{triple}/release/
+          $releaseDir = "src-tauri/target/release"
+          if (-not (Test-Path "$releaseDir/$exeName$exeExt")) {
+            $releaseDir = "src-tauri/target/$env:TARGET/release"
+          }
+          Write-Host "Release dir: $releaseDir"
+
           $portableDir = "portable-pack"
           if (Test-Path $portableDir) { Remove-Item -Recurse -Force $portableDir }
           New-Item -ItemType Directory -Path $portableDir | Out-Null
-          
-          # 复制可执行文件
+
           Copy-Item "$releaseDir/$exeName$exeExt" "$portableDir/"
-          
+
+          # 打包运行时依赖：tauri.conf.json 中 resources 配置为 "binaries/**/*"，
+          # 而 Windows 上 resolve_resource 的基准目录就是可执行文件所在目录，
+          # 所以便携版必须在 exe 旁携带同样的 binaries/ 目录（rclone/openlist sidecar、winfsp.msi 等），
+          # 否则挂载 rclone/openlist 或安装 WinFsp 时会因找不到文件而失败。
+          $binariesSrc = "src-tauri/binaries"
+          $binariesDst = Join-Path $portableDir "binaries"
+          New-Item -ItemType Directory -Path $binariesDst | Out-Null
+          $requiredBinaries = @(
+            "rclone-$env:TARGET.exe",
+            "openlist-$env:TARGET.exe",
+            "winfsp.msi"
+          )
+          foreach ($required in $requiredBinaries) {
+            $source = Join-Path $binariesSrc $required
+            if (-not (Test-Path $source)) {
+              Write-Error "Missing $required under $binariesSrc for target $env:TARGET; portable ZIP would be incomplete."
+            }
+            Copy-Item $source -Destination $binariesDst
+          }
+
           # 创建 .portable 标记文件
           New-Item -ItemType File -Path "$portableDir/.portable" -Force | Out-Null
-          
-          # 生成 ZIP 文件名
+
           $zipName = "NetMount_${env:PACKAGE_VERSION}_windows_${env:ARCH}_portable.zip"
-          
-          # 打包 ZIP
+
           Compress-Archive -Path "$portableDir/*" -DestinationPath $zipName -Force
-          
-          # 清理临时目录
-          Remove-Item -Recurse -Force $portableDir
-          
+
+          # Smoke test：解压到独立目录，验证便携包结构完整
+          $smokeDir = "portable-smoke-test"
+          if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
+          Expand-Archive -Path $zipName -DestinationPath $smokeDir -Force
+
+          if (-not (Test-Path "$smokeDir/$exeName$exeExt")) {
+            Write-Error "Smoke test failed: $exeName$exeExt missing from extracted portable package"
+          }
+          if (-not (Test-Path "$smokeDir/.portable")) {
+            Write-Error "Smoke test failed: .portable marker missing from extracted portable package"
+          }
+          foreach ($required in $requiredBinaries) {
+            if (-not (Test-Path (Join-Path "$smokeDir/binaries" $required))) {
+              Write-Error "Smoke test failed: $required missing from extracted portable package"
+            }
+          }
+          Write-Host "Portable ZIP smoke test passed. Extracted contents:"
+          Get-ChildItem $smokeDir -Recurse | ForEach-Object { Write-Host " - $($_.FullName)" }
+
+          Remove-Item -Recurse -Force $portableDir, $smokeDir
+
           Write-Host "Created portable ZIP: $zipName"
-          
-          # 上传到 Release（使用 gh CLI）
+
           gh release upload "v$env:PACKAGE_VERSION" $zipName --clobber
 
   # ========== 生成 Changelog ==========
