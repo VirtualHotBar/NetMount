@@ -723,6 +723,7 @@
     "already_latest_version": "You are already on the latest version",
     "check_update_failed": "Failed to check for updates",
     "new_version_available": "New version available",
+    "update_wait_for_transfers": "Wait for transfers and pending uploads to finish before installing the update.",
     "download_from_github": "Download from GitHub",
     "download_and_install": "Download and Install",
     "downloading": "Downloading",

@@ -7,7 +7,7 @@ const PERIODIC_CLEANUP_INTERVAL_MS = 4 * 60 * 60 * 1000
 
 // The rclone VFS owns cache eviction and may need dirty files after a restart.
 export async function cleanupTempFiles(): Promise<void> {
-  const logDir = netmountDataDir() + 'log'
+  const logDir = netmountDataDir().replace(/[\\/]+$/, '') + '/log'
   try {
     if (!(await invoke<boolean>('fs_exist_dir', { path: logDir }))) return
 

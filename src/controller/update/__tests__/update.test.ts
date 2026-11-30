@@ -6,7 +6,11 @@ const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   close: vi.fn(),
   confirm: vi.fn(),
-  downloadAndInstall: vi.fn(),
+  download: vi.fn(),
+  install: vi.fn(),
+  reupMountService: vi.fn(),
+  getVfsUploadQueues: vi.fn(),
+  rcloneApiPost: vi.fn(),
   open: vi.fn(),
   relaunch: vi.fn(),
 }))
@@ -15,9 +19,13 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.getPaths }))
 vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: mocks.relaunch }))
 vi.mock('@tauri-apps/plugin-shell', () => ({ open: mocks.open }))
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: mocks.check }))
+vi.mock('../../../services/ConfigService', () => ({ saveNmConfig: vi.fn() }))
+vi.mock('../../../services/storage/MountService', () => ({ reupMountService: mocks.reupMountService }))
+vi.mock('../../../services/storage/VfsQueueService', () => ({ getVfsUploadQueues: mocks.getVfsUploadQueues }))
+vi.mock('../../../utils/rclone/request', () => ({ rclone_api_post: mocks.rcloneApiPost }))
 vi.mock('@arco-design/web-react', () => ({
   Modal: { confirm: mocks.confirm },
-  Message: { info: vi.fn(), error: vi.fn() },
+  Message: { info: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
 
 describe('checkUpdate', () => {
@@ -26,9 +34,12 @@ describe('checkUpdate', () => {
     mocks.check.mockResolvedValue({
       version: '1.2.7',
       close: mocks.close,
-      downloadAndInstall: mocks.downloadAndInstall,
+      download: mocks.download,
+      install: mocks.install,
     })
     mocks.close.mockResolvedValue(undefined)
+    mocks.rcloneApiPost.mockResolvedValue({})
+    mocks.getVfsUploadQueues.mockResolvedValue({ groups: [], ambiguous: [], unavailable: [] })
   })
 
   it('installs via the signed Tauri updater when confirmed', async () => {
@@ -36,9 +47,19 @@ describe('checkUpdate', () => {
 
     await checkUpdate()
 
-    expect(mocks.downloadAndInstall).toHaveBeenCalledOnce()
+    expect(mocks.install).toHaveBeenCalledOnce()
     expect(mocks.relaunch).toHaveBeenCalledOnce()
     expect(mocks.close).toHaveBeenCalledOnce()
+  })
+
+  it('defers installing if a transfer starts during the download', async () => {
+    mocks.rcloneApiPost.mockResolvedValueOnce({}).mockResolvedValueOnce({ transferring: [{}] })
+    mocks.confirm.mockImplementation(({ onOk }) => void onOk())
+
+    await checkUpdate()
+
+    expect(mocks.download).toHaveBeenCalledOnce()
+    expect(mocks.install).not.toHaveBeenCalled()
   })
 
   it('opens the release page for a portable installation', async () => {
@@ -48,7 +69,7 @@ describe('checkUpdate', () => {
     await checkUpdate()
 
     expect(mocks.open).toHaveBeenCalledWith('https://github.com/VirtualHotBar/NetMount/releases/latest')
-    expect(mocks.downloadAndInstall).not.toHaveBeenCalled()
+    expect(mocks.install).not.toHaveBeenCalled()
   })
 
   it('releases the update handle when the user cancels', async () => {
@@ -57,6 +78,6 @@ describe('checkUpdate', () => {
     await checkUpdate()
 
     expect(mocks.close).toHaveBeenCalledOnce()
-    expect(mocks.downloadAndInstall).not.toHaveBeenCalled()
+    expect(mocks.install).not.toHaveBeenCalled()
   })
 })

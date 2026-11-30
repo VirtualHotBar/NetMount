@@ -5,9 +5,27 @@ import { open } from '@tauri-apps/plugin-shell'
 import { check } from '@tauri-apps/plugin-updater'
 import { t } from 'i18next'
 import { logger } from '../../services/LoggerService'
+import { saveNmConfig } from '../../services/ConfigService'
+import { reupMountService } from '../../services/storage/MountService'
+import { getVfsUploadQueues } from '../../services/storage/VfsQueueService'
+import { rclone_api_post } from '../../utils/rclone/request'
 
 const releasesUrl = 'https://github.com/VirtualHotBar/NetMount/releases'
 let checking = false
+
+async function hasActiveTransfers(): Promise<boolean> {
+  await reupMountService(true)
+  const [queues, stats] = await Promise.all([
+    getVfsUploadQueues(),
+    rclone_api_post('/core/stats', {}, 'throw', AbortSignal.timeout(5_000)),
+  ])
+  return !stats
+    || (Array.isArray(stats.transferring) && stats.transferring.length > 0)
+    || (Array.isArray(stats.checking) && stats.checking.length > 0)
+    || queues.groups.some(group => group.items.length > 0)
+    || queues.ambiguous.length > 0
+    || queues.unavailable.length > 0
+}
 
 async function checkUpdate(silent = true): Promise<void> {
   if (checking) return
@@ -37,7 +55,17 @@ async function checkUpdate(silent = true): Promise<void> {
             if (portable) {
               await open(`${releasesUrl}/latest`)
             } else {
-              await update.downloadAndInstall()
+              if (await hasActiveTransfers()) {
+                Message.warning(t('update_wait_for_transfers'))
+                return
+              }
+              await update.download()
+              if (await hasActiveTransfers()) {
+                Message.warning(t('update_wait_for_transfers'))
+                return
+              }
+              await saveNmConfig()
+              await update.install()
               await relaunch()
             }
           } catch (error) {
