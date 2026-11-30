@@ -1,0 +1,69 @@
+{
+  "rcloneVersion": "v1.76.0",
+  "openlistVersion": "v4.1.10",
+  "winfspVersion": "v2.1",
+  "winfspFilename": "winfsp-2.1.25156.msi",
+  "winfspSha256": "073a70e00f77423e34bed98b86e600def93393ba5822204fac57a29324db9f7a",
+  "targets": {
+    "x86_64-pc-windows-msvc": {
+      "rclone": {
+        "archive": "8b4fd2737ade4e70c057ef4a49deb7cffe94b0fb9d7587c189d149823f21a1dc",
+        "binary": "acd80683e23151e93bbe0d6ffa74d26e542ec510332f630beecb9944f8d1a623"
+      },
+      "openlist": {
+        "archive": "ecfaaad3802e0d2e3eb002b7dbe5fcb2fa69b9d2a0d099b18dd38165faec2b6c",
+        "binary": "75368cc0e5b80acfdeeed7a12150e1cf7edcf9d81edbf55bacc5e64988144beb"
+      }
+    },
+    "aarch64-pc-windows-msvc": {
+      "rclone": {
+        "archive": "c406c8a69a5a408e50624aa990fbb0a6266b3a4e83782a94de3cb96f50f86f10",
+        "binary": "666b57912d75ecc67b38960c4e28448e94b61d7977f5f709e25c0c7a3c6d7fcd"
+      },
+      "openlist": {
+        "archive": "8bd7b4bab5971fab49907444af357edde42dfd4c231a9902fedb7e3b97740009",
+        "binary": "b7d50c5d613abf04be302a76b1bf071e91d483e0c2a20a9d5df1609e19e4f708"
+      }
+    },
+    "x86_64-unknown-linux-gnu": {
+      "rclone": {
+        "archive": "b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7",
+        "binary": "62e4d3e5432f2c685f1834b8bb342058ff0611c99d048aeb44bb8d8fd611527e"
+      },
+      "openlist": {
+        "archive": "a8640ab468e92853eabeaf297a3ee2c08571ebc668d5e86f8995e044b8d636e3",
+        "binary": "147a910a268d4e1e9c7ecb48ec55dadd6ff79138e89af33f52d8a6b40b9ef23a"
+      }
+    },
+    "aarch64-unknown-linux-gnu": {
+      "rclone": {
+        "archive": "ee169016675e23a69d77240565133ff7dbc9b33d16fa8f7053d4af39f1eaeb78",
+        "binary": "ee07f4d157b53d7b3e4f428aa292b30c1958525eb43afa49291b9b6e988a0ea3"
+      },
+      "openlist": {
+        "archive": "388a200793c59ad30f73cf38d00b09131a6772aa7fd91b82a3060f6dba666e09",
+        "binary": "6fab8f44c148fb31943871e44ecd4d0c723e1e22a7cfbdbd88d28592c7ee5dc2"
+      }
+    },
+    "x86_64-apple-darwin": {
+      "rclone": {
+        "archive": "4f5835733d52b818340f97b1fc0348a70461534d123363a183ca2b660219595a",
+        "binary": "bb30e446216e1d9f2a3121ea81e61e0627672087d0445be91e120373cd4968cf"
+      },
+      "openlist": {
+        "archive": "8dd42380d1d3103fc589a0b22d076e1c1d8ec6c0d233dd9b8b314a9be4d16f5b",
+        "binary": "57e7062dc552c10aaee6e5720c4147aabd45b233a9718682e916de29a17ff9e0"
+      }
+    },
+    "aarch64-apple-darwin": {
+      "rclone": {
+        "archive": "e72dc90b70f4947a7b72b61bde4a4fbba5777b2874fb448951ffdde67ebd0ab7",
+        "binary": "da7c43d491e41966f4af7f5f4ac34f7dac2c8866e3675393ef0316ebc57ccd42"
+      },
+      "openlist": {
+        "archive": "e6237ca1e68514b2b64967d9380114f5d02f1e7edde9297006ecf4c71080bd69",
+        "binary": "b97b14fc2bc9541a62b95c7a9b050c4226e2bae5490fe548f10764ec9348f145"
+      }
+    }
+  }
+}

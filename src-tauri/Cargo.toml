@@ -18,6 +18,7 @@ manifest = "app.manifest"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 anyhow = "1"
+sha2 = "0.10"
 itertools = "0"
 tauri-build = { version = "2.2", features = [] }
 indicatif = "0.18.4"

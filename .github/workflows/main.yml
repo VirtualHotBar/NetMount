@@ -1,6 +1,6 @@
 name: "CI/CD"
 
-# 发布Release（创建tag）：git tag v1.2.0 && git push origin v1.2.0
+# 推送版本 tag 会构建并验证 Release 草稿。Windows 验收后再手动发布。
 
 on:
   push:
@@ -11,24 +11,22 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: 'Create release'
+        description: 'Build or resume a draft for an existing version tag'
         required: false
         default: false
         type: boolean
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  group: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.release == true) && 'netmount-release' || format('{0}-{1}-{2}', github.workflow, github.ref, github.event_name) }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.release != true }}
 
 env:
   NODE_VERSION: '20'
   RUST_TOOLCHAIN: stable
-  # 用于缓存二进制文件的 key
-  RCLONE_VERSION: "current"
-  OPENLIST_VERSION: "v4.1.10"
+  NETMOUNT_REQUIRE_PINNED_SIDECARS: "1"
 
 jobs:
-  # ========== 快速检查（合并为一个 job，并行执行所有检查）==========
+  # ========== 前端检查与单元测试 ==========
   quick-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -41,44 +39,15 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          shared-key: check
-
-      # 一次性安装所有依赖
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # 并行运行所有检查
       - name: Run checks
         run: |
-          # 使用后台进程并行运行
-          pnpm run check:i18n &
-          I18N_PID=$!
-          
-          pnpm run lint &
-          LINT_PID=$!
-          
-          npx tsc --noEmit &
-          TSC_PID=$!
-          
-          # 等待所有后台任务完成，并收集退出码
-          wait $I18N_PID
-          I18N_EXIT=$?
-          
-          wait $LINT_PID
-          LINT_EXIT=$?
-          
-          wait $TSC_PID
-          TSC_EXIT=$?
-          
-          # 如果任何检查失败，返回非零退出码
-          if [ $I18N_EXIT -ne 0 ] || [ $LINT_EXIT -ne 0 ] || [ $TSC_EXIT -ne 0 ]; then
-            echo "Checks failed: i18n=$I18N_EXIT lint=$LINT_EXIT tsc=$TSC_EXIT"
-            exit 1
-          fi
+          pnpm run check:i18n
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run test:run
 
   # ========== 前端构建（独立 job，可并行）==========
   frontend-build:
@@ -130,7 +99,7 @@ jobs:
             src-tauri/binaries/openlist
             src-tauri/binaries/rclone-x86_64-unknown-linux-gnu
             src-tauri/binaries/openlist-x86_64-unknown-linux-gnu
-          key: binaries-x86_64-unknown-linux-gnu-${{ env.RCLONE_VERSION }}-${{ env.OPENLIST_VERSION }}
+          key: binaries-x86_64-unknown-linux-gnu-${{ hashFiles('src-tauri/sidecar-integrity.json') }}
 
       - name: Resolve skip-downloads flag
         id: resolve-skip-downloads
@@ -168,16 +137,12 @@ jobs:
         run: pnpm run tauri build --no-bundle
         env:
           RUST_BACKTRACE: 1
-          # Tauri 签名私钥
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          # Tauri 签名私钥密码（如果密钥已加密）
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           NETMOUNT_SKIP_BIN_DOWNLOADS: ${{ steps.resolve-skip-downloads.outputs.skip_downloads }}
 
   # ========== Release 创建 ==========
   create-release:
     needs: [quick-checks, frontend-build, tauri-check]
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.release == 'true')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release == true)
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -195,8 +160,13 @@ jobs:
       - id: get-version
         run: |
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
-          echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> $GITHUB_ENV
-          echo "package_version=$PACKAGE_VERSION" >> $GITHUB_OUTPUT
+          if [[ ! "$PACKAGE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+             [[ "$GITHUB_REF" != "refs/tags/v$PACKAGE_VERSION" ]]; then
+            echo "::error::Releases require an existing tag that exactly matches package.json version."
+            exit 1
+          fi
+          echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> "$GITHUB_ENV"
+          echo "package_version=$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
 
       - id: create-release
         uses: actions/github-script@v7
@@ -204,24 +174,40 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const tag = `v${process.env.PACKAGE_VERSION}`
-            try {
-              const { data } = await github.rest.repos.getReleaseByTag({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                tag
-              })
-              core.info(`Release exists for ${tag}, reusing id=${data.id}`)
-              return data.id
-            } catch {
-              core.info(`Creating new draft release for ${tag}`)
+            const repo = context.repo
+            const { data: commit } = await github.rest.repos.getCommit({ ...repo, ref: context.ref })
+            if (commit.sha !== context.sha) {
+              throw new Error(`${tag} no longer points to this workflow's commit`)
             }
+
+            const releases = await github.paginate(github.rest.repos.listReleases, { ...repo, per_page: 100 })
+            const version = process.env.PACKAGE_VERSION.split('.').map(BigInt)
+            const newer = releases.find(release => {
+              if (release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) {
+                return false
+              }
+              const previous = release.tag_name.slice(1).split('.').map(BigInt)
+              const firstDifference = previous.findIndex((part, index) => part !== version[index])
+              return firstDifference !== -1 && previous[firstDifference] > version[firstDifference]
+            })
+            if (newer) {
+              throw new Error(`Cannot publish ${tag} after ${newer.tag_name}`)
+            }
+
+            const existing = releases.find(release => release.tag_name === tag)
+            if (existing) {
+              if (!existing.draft || existing.target_commitish !== context.sha) {
+                throw new Error(`Refusing to modify the existing release for ${tag}`)
+              }
+              core.info(`Resuming draft ${tag} at ${context.sha}`)
+              return existing.id
+            }
+
             const { data } = await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
+              ...repo,
               tag_name: tag,
               target_commitish: context.sha,
               name: `NetMount ${tag}`,
-              body: 'Take a look at the assets to download and install this app.',
               draft: true,
               prerelease: false
             })
@@ -297,7 +283,7 @@ jobs:
             src-tauri/binaries/rclone-${{ matrix.target }}${{ contains(matrix.platform, 'windows') && '.exe' || '' }}
             src-tauri/binaries/openlist-${{ matrix.target }}${{ contains(matrix.platform, 'windows') && '.exe' || '' }}
             src-tauri/binaries/winfsp.msi
-          key: binaries-${{ matrix.target }}-${{ env.RCLONE_VERSION }}-${{ env.OPENLIST_VERSION }}
+          key: binaries-${{ matrix.target }}-${{ hashFiles('src-tauri/sidecar-integrity.json') }}
 
       - name: Resolve skip-downloads flag
         id: resolve-skip-downloads
@@ -325,7 +311,8 @@ jobs:
             has_openlist=true
           fi
 
-          if [ "$has_rclone" = "true" ] && [ "$has_openlist" = "true" ]; then
+          if [ "$has_rclone" = "true" ] && [ "$has_openlist" = "true" ] &&
+             { [ "$ext" != ".exe" ] || [ -f "src-tauri/binaries/winfsp.msi" ]; }; then
             echo "skip_downloads=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip_downloads=false" >> "$GITHUB_OUTPUT"
@@ -365,6 +352,7 @@ jobs:
           PACKAGE_VERSION: ${{ needs.create-release.outputs.package_version }}
           TARGET: ${{ matrix.target }}
           ARCH: ${{ matrix.arch }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = "Stop"
@@ -429,12 +417,20 @@ jobs:
           }
           Write-Host "Portable ZIP smoke test passed. Extracted contents:"
           Get-ChildItem $smokeDir -Recurse | ForEach-Object { Write-Host " - $($_.FullName)" }
+          & ./scripts/check-windows-portable.ps1 -PortableDir $smokeDir -Target $env:TARGET
 
           Remove-Item -Recurse -Force $portableDir, $smokeDir
 
           Write-Host "Created portable ZIP: $zipName"
 
+          $isDraft = gh api "repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID" --jq .draft
+          if ($LASTEXITCODE -ne 0 -or $isDraft -ne "true") {
+            throw "Portable ZIP target is no longer a draft release"
+          }
           gh release upload "v$env:PACKAGE_VERSION" $zipName --clobber
+          if ($LASTEXITCODE -ne 0) {
+            throw "Portable ZIP upload failed"
+          }
 
   # ========== 生成 Changelog ==========
   generate-changelog:
@@ -466,10 +462,9 @@ jobs:
             echo 'CHANGELOG_EOF'
           } >> "$GITHUB_OUTPUT"
 
-  # ========== 发布 Release ==========
-  publish-release:
+  # ========== 验证 Release 草稿 ==========
+  verify-release:
     needs: [create-release, build-tauri, generate-changelog]
-    if: always() && needs.create-release.result == 'success' && needs.build-tauri.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -478,17 +473,86 @@ jobs:
       - uses: actions/github-script@v7
         env:
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+          PACKAGE_VERSION: ${{ needs.create-release.outputs.package_version }}
           CHANGELOG: ${{ needs.generate-changelog.outputs.changelog }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const changelog = process.env.CHANGELOG || '';
-            const prBody = context.payload.pull_request?.body || '';
+            const repo = context.repo
+            const release_id = Number(process.env.RELEASE_ID)
+            const version = process.env.PACKAGE_VERSION
+            const tag = `v${version}`
+            const { data: release } = await github.rest.repos.getRelease({ ...repo, release_id })
+            const { data: commit } = await github.rest.repos.getCommit({ ...repo, ref: context.ref })
+            if (!release.draft || release.tag_name !== tag ||
+                commit.sha !== context.sha || release.target_commitish !== context.sha) {
+              throw new Error(`Draft or tag ${tag} no longer matches this build`)
+            }
+
+            const windows = ['x64', 'arm64'].map(arch => `NetMount_${version}_${arch}-setup.exe`)
+            const linux = [
+              ...['amd64', 'arm64'].map(arch => `NetMount_${version}_${arch}.deb`),
+              ...['x86_64', 'aarch64'].map(arch => `NetMount-${version}-1.${arch}.rpm`),
+              ...['amd64', 'aarch64'].map(arch => `NetMount_${version}_${arch}.AppImage`)
+            ]
+            const mac = ['x64', 'aarch64'].map(arch => `NetMount_${arch}.app.tar.gz`)
+            const bundles = [...windows, ...linux, ...mac]
+            const expected = [
+              'latest.json',
+              ...bundles,
+              ...bundles.map(name => `${name}.sig`),
+              ...['x64', 'aarch64'].map(arch => `NetMount_${version}_${arch}.dmg`),
+              ...['x86_64', 'aarch64'].map(arch => `NetMount_${version}_windows_${arch}_portable.zip`)
+            ]
+            const uploaded = new Set(release.assets
+              .filter(asset => asset.state === 'uploaded' && asset.size > 0)
+              .map(asset => asset.name))
+            const missing = expected.filter(name => !uploaded.has(name))
+            if (missing.length) {
+              throw new Error(`Draft verification failed, missing or empty assets: ${missing.join(', ')}`)
+            }
+
+            const latest = release.assets.find(asset => asset.name === 'latest.json')
+            const { data } = await github.rest.repos.getReleaseAsset({
+              ...repo,
+              asset_id: latest.id,
+              headers: { accept: 'application/octet-stream' }
+            })
+            const manifest = data instanceof ArrayBuffer || ArrayBuffer.isView(data)
+              ? JSON.parse(Buffer.from(data).toString('utf8'))
+              : typeof data === 'string' ? JSON.parse(data) : data
+            if (manifest?.version !== version) {
+              throw new Error(`Updater manifest version does not match ${tag}`)
+            }
+            const updaterBundles = {
+              'windows-x86_64': windows[0],
+              'windows-aarch64': windows[1],
+              'linux-x86_64': linux[4],
+              'linux-aarch64': linux[5],
+              'darwin-x86_64': mac[0],
+              'darwin-aarch64': mac[1]
+            }
+            for (const [platform, filename] of Object.entries(updaterBundles)) {
+              const entry = manifest.platforms?.[platform]
+              const url = entry?.url ? new URL(entry.url) : null
+              const releasePath = `/${repo.owner}/${repo.repo}/releases/`
+              const validPaths = [`latest/download/${filename}`, `download/${tag}/${filename}`]
+              if (!entry?.signature || url?.origin !== 'https://github.com' ||
+                  !validPaths.some(path => url.pathname === releasePath + path)) {
+                throw new Error(`Missing or invalid updater manifest entry for ${platform}`)
+              }
+            }
+
+            const changelog = process.env.CHANGELOG?.trim()
+            if (!changelog) {
+              throw new Error('Cannot prepare a release draft without a changelog')
+            }
             await github.rest.repos.updateRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              release_id: process.env.RELEASE_ID,
-              draft: false,
+              ...repo,
+              release_id,
+              draft: true,
               prerelease: false,
-              body: `${changelog}\n\n${prBody}`.trim()
-            });
+              body: changelog
+            })
+            core.info(`Verified draft ${tag}: ${release.html_url}`)
+            core.info('Publish the draft manually after Windows acceptance testing.')
