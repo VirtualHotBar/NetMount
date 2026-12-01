@@ -26,6 +26,7 @@ import {
 import { setLocalized } from '../../../controller/language/localized'
 import { nmConfig, roConfig, saveNmConfig, osInfo } from '../../../services/ConfigService'
 import { formatPath } from '../../../utils'
+import { activeCacheDir } from '../../../utils/netmountPaths'
 import { exit } from '../../../controller/main'
 import { useSettingsStore } from '../../../stores/useSettingsStore'
 
@@ -180,7 +181,7 @@ export function GeneralSettings(): JSX.Element {
         <Input.Group compact>
           <Input
             style={{ width: 'calc(100% - 4rem)' }}
-            value={nmConfig.settings.path.cacheDir || ''}
+            value={nmConfig.settings.path.cacheDir || activeCacheDir()}
           />
           <Button
             style={{ width: '4rem' }}

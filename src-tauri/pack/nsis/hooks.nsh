@@ -23,3 +23,19 @@
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro NM_STOP_LOCKING_SIDECARS
 !macroend
+
+; NetMount stores its installed profile under %USERPROFILE%\.netmount and
+; %USERPROFILE%\.cache\netmount instead of Tauri's app-data directories.
+; Include those owned directories when the uninstaller's "Delete app data"
+; option is selected. Custom cache and transfer directories are user-owned
+; locations and are intentionally left untouched.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+    ExpandEnvStrings $0 "%USERPROFILE%"
+    ${If} $0 != ""
+      RmDir /r "$0\.netmount"
+      RmDir /r "$0\.cache\netmount"
+    ${EndIf}
+  ${EndIf}
+!macroend
