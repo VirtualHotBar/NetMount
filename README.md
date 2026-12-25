@@ -37,7 +37,7 @@
 
 ## 鸣谢
 - [缤纷云 Bitiful](https://www.bitiful.com/) - 为本项目提供 CDN 和存储资源。
-- [Tokeness.io](https://tokeness.io) - 为本项目提供 AI Tokens 支持
+- [Tokeness.cn](https://tokeness.cn) - 为本项目提供 AI Tokens 支持
 
 ## 许可证
 
