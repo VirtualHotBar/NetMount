@@ -79,7 +79,7 @@ interface TaskListItem {
       m: number //分钟
       s: number //秒
     }
-    interval?: number //周期执行，单位ms
+    interval?: number //周期执行，单位秒
   }
   runInfo: {
     error?: boolean
