@@ -10,7 +10,7 @@ import {
   Typography,
 } from '@arco-design/web-react'
 import { useTranslation } from 'react-i18next'
-import { nmConfig, roConfig } from '../../services/ConfigService'
+import { nmConfig, roConfig, saveNmConfig } from '../../services/ConfigService'
 import { logger } from '../../services'
 import { useNavigate } from 'react-router-dom'
 import { delTask, taskScheduler } from '../../controller/task/task'
@@ -119,12 +119,11 @@ function Task_page() {
                   {taskItem.enable ? (
                     <>
                       <Button
-                        onClick={() => {
+                        onClick={async () => {
                           taskScheduler.cancelTask(taskItem.name)
                           taskItem.enable = false
-                          setTimeout(() => {
-                            incrementTask()
-                          }, 200)
+                          await saveNmConfig()
+                          incrementTask()
                         }}
                         status="danger"
                       >
@@ -155,18 +154,17 @@ function Task_page() {
                       </Button>
                       <Button
                         onClick={() => {
-                          navigate('./add/?edit=true&taskName=' + taskItem.name)
+                          navigate('./add/?edit=true&taskName=' + encodeURIComponent(taskItem.name))
                         }}
                       >
                         {t('edit')}
                       </Button>
                       <Button
-                        onClick={() => {
+                        onClick={async () => {
                           taskItem.enable = true
-                          taskScheduler.addTask(taskItem)
-                          setTimeout(() => {
-                            incrementTask()
-                          }, 200)
+                          await saveNmConfig()
+                          await taskScheduler.addTask(taskItem)
+                          incrementTask()
                         }}
                         type="primary"
                       >

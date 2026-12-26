@@ -72,10 +72,52 @@ const reducer = (state: TaskInfoState, action: Action): TaskInfoState => {
   }
 }
 
+type MultiplierOption = { name: string; value: number }
+type TimeMultiplierState = MultiplierOption & { multiplicand: number }
+
+function decomposeMultiplier(
+  total: number | undefined,
+  options: ReadonlyArray<MultiplierOption>,
+  defaultIndex: number
+): TimeMultiplierState {
+  if (typeof total === 'number' && Number.isFinite(total) && total > 0) {
+    const sorted = [...options].sort((a, b) => b.value - a.value)
+    const match = sorted.find(option => option.value > 0 && total % option.value === 0)
+    if (match) {
+      return { name: match.name, value: match.value, multiplicand: total / match.value }
+    }
+  }
+  const fallback = options[defaultIndex] ?? { name: 'day', value: 1 }
+  return { name: fallback.name, value: fallback.value, multiplicand: 1 }
+}
+
+function getDefaultMultiplier(mode: string): TimeMultiplierState {
+  if (mode === 'time') {
+    const multiplier =
+      roConfig.options.task.dateMultiplier.select[roConfig.options.task.dateMultiplier.defIndex]
+    return {
+      name: multiplier?.name || 'day',
+      value: multiplier?.value || 1,
+      multiplicand: 1,
+    }
+  }
+  const multiplier =
+    roConfig.options.task.intervalMultiplier.select[
+      roConfig.options.task.intervalMultiplier.defIndex
+    ]
+  return {
+    name: multiplier?.name || 'hour',
+    value: multiplier?.value || 3600,
+    multiplicand: 1,
+  }
+}
+
 function AddTask_page() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const storageList = filterHideStorage(rcloneInfo.storageList)
+  const defaultRunMode =
+    roConfig.options.task.runMode.select[roConfig.options.task.runMode.defIndex] || 'interval'
   const [taskInfo, dispatch] = useReducer(reducer, {
     name: 'task_' + (nmConfig.task ? nmConfig.task.length + 1 : 1),
     taskType:
@@ -94,8 +136,7 @@ function AddTask_page() {
       path: '/',
     },
     run: {
-      mode:
-        roConfig.options.task.runMode.select[roConfig.options.task.runMode.defIndex] || 'interval',
+      mode: defaultRunMode,
       time: {
         intervalDays: 1,
         h: 10,
@@ -107,12 +148,10 @@ function AddTask_page() {
     enable: true,
   })
 
-  const [timeMultiplier, setTimeMultiplier] = useState<{ name: string; value: number; multiplicand: number }>({
-    ...(roConfig.options.task.dateMultiplier.select[
-      roConfig.options.task.dateMultiplier.defIndex
-    ] || { value: 1, name: 'day' }),
-    multiplicand: 1,
-  })
+  const [timeMultiplier, setTimeMultiplier] = useState<TimeMultiplierState>(() =>
+    getDefaultMultiplier(defaultRunMode)
+  )
+  const [filterRulesText, setFilterRulesText] = useState('')
 
   const isEditMode = getURLSearchParam('edit') === 'true'
 
@@ -120,7 +159,35 @@ function AddTask_page() {
     const name = getURLSearchParam('taskName')
     const task = nmConfig.task.find(item => item.name === name)
     if (task) {
-      dispatch({ type: 'setWhole', payload: task } as Action)
+      dispatch({
+        type: 'setWhole',
+        payload: {
+          ...task,
+          run: {
+            ...task.run,
+            time: { ...task.run.time },
+          },
+          parameters: task.parameters ? { ...task.parameters } : undefined,
+        },
+      } as Action)
+      setFilterRulesText(((task.parameters?.filterRules as string[]) || []).join('\n'))
+      if (task.run.mode === 'time') {
+        setTimeMultiplier(
+          decomposeMultiplier(
+            task.run.time.intervalDays,
+            roConfig.options.task.dateMultiplier.select,
+            roConfig.options.task.dateMultiplier.defIndex
+          )
+        )
+      } else if (task.run.mode === 'interval') {
+        setTimeMultiplier(
+          decomposeMultiplier(
+            task.run.interval,
+            roConfig.options.task.intervalMultiplier.select,
+            roConfig.options.task.intervalMultiplier.defIndex
+          )
+        )
+      }
     }
   }
 
@@ -129,28 +196,6 @@ function AddTask_page() {
       editMode()
     }
   }, [])
-
-  useEffect(() => {
-    if (taskInfo.run.mode === 'time') {
-      const multiplier =
-        roConfig.options.task.dateMultiplier.select[roConfig.options.task.dateMultiplier.defIndex]
-      setTimeMultiplier({
-        name: multiplier?.name || 'day',
-        value: multiplier?.value || 1,
-        multiplicand: 1,
-      })
-    } else if (taskInfo.run.mode === 'interval') {
-      const multiplier =
-        roConfig.options.task.intervalMultiplier.select[
-          roConfig.options.task.intervalMultiplier.defIndex
-        ]
-      setTimeMultiplier({
-        name: multiplier?.name || 'day',
-        value: multiplier?.value || 1,
-        multiplicand: 1,
-      })
-    }
-  }, [taskInfo.run.mode])
 
   return (
     <div style={{ width: '100%', height: '100%' }}>
@@ -167,11 +212,16 @@ function AddTask_page() {
         </Form.Item>
         <Form.Item label={t('task_run_mode')}>
           <Select
-            onChange={value => dispatch({ type: 'setRunTypeMode', payload: value } as Action)}
+            onChange={value => {
+              dispatch({ type: 'setRunTypeMode', payload: value } as Action)
+              setTimeMultiplier(getDefaultMultiplier(value))
+            }}
             value={taskInfo.run.mode}
           >
             {roConfig.options.task.runMode.select.map(item => (
-              <Select.Option value={item}>{t(`task_run_mode_${item}_opt`)}</Select.Option>
+              <Select.Option key={item} value={item}>
+                {t(`task_run_mode_${item}_opt`)}
+              </Select.Option>
             ))}
           </Select>
         </Form.Item>
@@ -197,7 +247,7 @@ function AddTask_page() {
                       ? roConfig.options.task.dateMultiplier.select
                       : roConfig.options.task.intervalMultiplier.select
                     ).map(item => (
-                      <Select.Option value={item.value}>
+                      <Select.Option key={item.value} value={item.value}>
                         {t(item.name)}(*{item.value})
                       </Select.Option>
                     ))}
@@ -280,7 +330,9 @@ function AddTask_page() {
             value={taskInfo.taskType}
           >
             {roConfig.options.task.taskType.select.map(item => (
-              <Select.Option value={item}>{t(`${item}`)}</Select.Option>
+              <Select.Option key={item} value={item}>
+                {t(`${item}`)}
+              </Select.Option>
             ))}
           </Select>
         </Form.Item>
@@ -370,20 +422,8 @@ function AddTask_page() {
         {taskInfo.taskType !== 'delete' && (
           <Form.Item label={t('filter_rules')}>
             <Input.TextArea
-              value={((taskInfo.parameters?.filterRules as string[]) || []).join('\n')}
-              onChange={value => {
-                const rules = value.split('\n').filter(line => line.trim() !== '')
-                dispatch({
-                  type: 'setWhole',
-                  payload: {
-                    ...taskInfo,
-                    parameters: {
-                      ...taskInfo.parameters,
-                      filterRules: rules.length > 0 ? rules : undefined,
-                    },
-                  },
-                } as Action)
-              }}
+              value={filterRulesText}
+              onChange={value => setFilterRulesText(value)}
               placeholder={t('filter_rules_placeholder')}
               autoSize={{ minRows: 2, maxRows: 6 }}
             />
@@ -405,43 +445,65 @@ function AddTask_page() {
           <Button
             type="primary"
             onClick={async () => {
-              if (taskInfo.run.mode === 'time') {
-                taskInfo.run.time.intervalDays =
-                  timeMultiplier.multiplicand * (timeMultiplier.value || 1)
-              } else if (taskInfo.run.mode === 'interval') {
-                taskInfo.run.interval = timeMultiplier.multiplicand * (timeMultiplier.value || 1)
+              const parsedFilterRules = filterRulesText
+                .split('\n')
+                .map(line => line.trim())
+                .filter(line => line !== '')
+              const nextParameters = {
+                ...taskInfo.parameters,
+                filterRules: parsedFilterRules.length > 0 ? parsedFilterRules : undefined,
+              }
+              const nextRun =
+                taskInfo.run.mode === 'time'
+                  ? {
+                      ...taskInfo.run,
+                      time: {
+                        ...taskInfo.run.time,
+                        intervalDays: timeMultiplier.multiplicand * (timeMultiplier.value || 1),
+                      },
+                    }
+                  : taskInfo.run.mode === 'interval'
+                    ? {
+                        ...taskInfo.run,
+                        interval: timeMultiplier.multiplicand * (timeMultiplier.value || 1),
+                      }
+                    : { ...taskInfo.run, time: { ...taskInfo.run.time } }
+              const taskToSave: TaskListItem = {
+                ...taskInfo,
+                run: nextRun,
+                parameters: nextParameters,
               }
               if (
                 (!isEditMode &&
                   nmConfig.task &&
-                  nmConfig.task.findIndex(item => item.name === taskInfo.name) !== -1) ||
-                !taskInfo.name
+                  nmConfig.task.findIndex(item => item.name === taskToSave.name) !== -1) ||
+                !taskToSave.name
               ) {
                 Notification.error({
                   title: t('error'),
                   content: t('the_task_name_is_illegal'),
                 })
               } else if (
-                !taskInfo.source.storageName ||
-                !taskInfo.source.path ||
-                (taskInfo.taskType !== 'delete' &&
-                  (!taskInfo.target.storageName || !taskInfo.target.path))
+                !taskToSave.source.storageName ||
+                !taskToSave.source.path ||
+                (taskToSave.taskType !== 'delete' &&
+                  (!taskToSave.target.storageName || !taskToSave.target.path))
               ) {
                 Notification.error({
                   title: t('error'),
                   content: t('the_path_is_illegal'),
                 })
               } else if (
-                taskInfo.taskType !== 'delete' &&
-                taskInfo.source.path === taskInfo.target.path &&
-                taskInfo.source.storageName === taskInfo.target.storageName
+                taskToSave.taskType !== 'delete' &&
+                taskToSave.source.path === taskToSave.target.path &&
+                taskToSave.source.storageName === taskToSave.target.storageName
               ) {
                 Notification.error({
                   title: t('error'),
                   content: t('same_source_and_target'),
                 })
               } else {
-                if (await saveTask(taskInfo)) {
+                if (await saveTask(taskToSave)) {
                   Notification.success({
                     title: t('success'),
                     content: t('task_added_successfully'),

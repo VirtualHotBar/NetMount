@@ -135,11 +135,9 @@ export class TaskRepository extends BaseRepository<TaskEntity> {
       runInfo: entity.runInfo ?? oldTaskListItem.runInfo,
     }
 
-    // 如果有运行ID，取消旧任务
-    if (updatedTaskListItem.run.runId) {
-      const scheduler = await getTaskScheduler()
-      scheduler.cancelTask(id)
-    }
+    // 取消旧任务（无论当前对象是否携带 runId，都确保清理调度器中已有定时器）
+    const scheduler = await getTaskScheduler()
+    scheduler.cancelTask(id)
 
     nmConfig.task[taskIndex] = updatedTaskListItem
     await saveNmConfig()
@@ -222,11 +220,9 @@ export class TaskRepository extends BaseRepository<TaskEntity> {
     const existingIndex = nmConfig.task.findIndex(task => task.name === taskInfo.name)
 
     if (existingIndex !== -1) {
-      // 存在同名任务，更新
-      if (taskInfo.run.runId) {
-        const scheduler = await getTaskScheduler()
-        scheduler.cancelTask(taskInfo.name)
-      }
+      // 存在同名任务，更新前先取消旧调度
+      const scheduler = await getTaskScheduler()
+      scheduler.cancelTask(taskInfo.name)
       nmConfig.task[existingIndex] = taskInfo
     } else {
       // 新任务，添加
