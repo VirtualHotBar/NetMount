@@ -11,6 +11,7 @@ import {
   getStorageSpace,
   formatPathRclone,
   getFileName,
+  renameStorage,
 } from '../StorageManager'
 
 // Mock 依赖模块
@@ -36,7 +37,9 @@ vi.mock('../../openlist', () => ({
 vi.mock('../../ConfigService', () => ({
   nmConfig: {
     mount: { lists: [] },
+    task: [],
   },
+  saveNmConfig: vi.fn().mockResolvedValue(undefined),
   configService: {
     updateRcloneInfo: vi.fn(),
   },
@@ -299,6 +302,112 @@ describe('StorageManager', () => {
       expect(openlist_api_post).toHaveBeenCalledWith('/api/admin/storage/delete', undefined, {
         id: 123,
       })
+    })
+  })
+
+  describe('renameStorage', () => {
+    it('strips type from parameters, passes opt.noObscure, updates refs, and saves config', async () => {
+      const { rcloneInfo } = await import('../../rclone')
+      const { rclone_api_post } = await import('../../../utils/rclone/request')
+      const { nmConfig, saveNmConfig } = await import('../../ConfigService')
+
+      rcloneInfo.storageList = [
+        { name: 'old-dav', framework: 'rclone', type: 'webdav' },
+      ]
+      nmConfig.mount.lists = [
+        {
+          storageName: 'old-dav',
+          mountPath: '/mnt/dav',
+          parameters: { vfsOpt: {}, mountOpt: {} },
+          autoMount: true,
+        },
+      ]
+      nmConfig.task = [
+        {
+          name: 'sync-job',
+          taskType: 'sync',
+          source: { storageName: 'old-dav', path: '/a/' },
+          target: { storageName: 'other', path: '/b/' },
+          enable: true,
+          run: { mode: 'start', time: { intervalDays: 1, h: 0, m: 0, s: 0 } },
+          runInfo: {},
+        },
+      ]
+
+      vi.mocked(rclone_api_post).mockImplementation(async endpoint => {
+        if (endpoint === '/config/get') {
+          return {
+            type: 'webdav',
+            url: 'https://example.com/dav',
+            user: 'alice',
+            pass: 'already-obscured-value',
+          }
+        }
+        if (endpoint === '/config/create') {
+          return {}
+        }
+        if (endpoint === '/config/delete') {
+          return {}
+        }
+        if (endpoint === '/config/dump') {
+          return {}
+        }
+        return {}
+      })
+
+      const ok = await renameStorage('old-dav', 'new-dav')
+
+      expect(ok).toBe(true)
+      expect(rclone_api_post).toHaveBeenCalledWith('/config/create', {
+        name: 'new-dav',
+        type: 'webdav',
+        parameters: {
+          url: 'https://example.com/dav',
+          user: 'alice',
+          pass: 'already-obscured-value',
+        },
+        opt: { noObscure: true },
+      })
+      expect(rclone_api_post).toHaveBeenCalledWith('/config/delete', { name: 'old-dav' })
+      expect(nmConfig.mount.lists[0]?.storageName).toBe('new-dav')
+      expect(nmConfig.task[0]?.source.storageName).toBe('new-dav')
+      expect(saveNmConfig).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not delete the old storage when /config/create fails', async () => {
+      const { rcloneInfo } = await import('../../rclone')
+      const { rclone_api_post } = await import('../../../utils/rclone/request')
+      const { nmConfig, saveNmConfig } = await import('../../ConfigService')
+
+      rcloneInfo.storageList = [
+        { name: 'old-dav', framework: 'rclone', type: 'webdav' },
+      ]
+      nmConfig.mount.lists = [
+        {
+          storageName: 'old-dav',
+          mountPath: '/mnt/dav',
+          parameters: { vfsOpt: {}, mountOpt: {} },
+          autoMount: true,
+        },
+      ]
+      nmConfig.task = []
+
+      vi.mocked(rclone_api_post).mockImplementation(async endpoint => {
+        if (endpoint === '/config/get') {
+          return { type: 'webdav', url: 'https://example.com/dav' }
+        }
+        if (endpoint === '/config/create') {
+          return undefined
+        }
+        return {}
+      })
+
+      const ok = await renameStorage('old-dav', 'new-dav')
+
+      expect(ok).toBe(false)
+      expect(rclone_api_post).not.toHaveBeenCalledWith('/config/delete', expect.anything())
+      expect(nmConfig.mount.lists[0]?.storageName).toBe('old-dav')
+      expect(saveNmConfig).not.toHaveBeenCalled()
     })
   })
 })

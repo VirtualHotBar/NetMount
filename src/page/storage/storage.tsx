@@ -172,15 +172,25 @@ function Storage_page() {
 
                   <Button
                     onClick={() =>
-                      navigate('./add?edit=true&name=' + item.name + '&type=' + item.type)
+                      navigate(
+                        './add?edit=true&name=' +
+                          encodeURIComponent(item.name) +
+                          '&type=' +
+                          encodeURIComponent(item.type)
+                      )
                     }
                   >
                     {t('edit')}
                   </Button>
-                  <Button onClick={() => navigate('/storage/explorer?name=' + item.name)}>
+                  <Button
+                    onClick={() => navigate('/storage/explorer?name=' + encodeURIComponent(item.name))}
+                  >
                     {t('explorer')}
                   </Button>
-                  <Button onClick={() => navigate('/mount/add?name=' + item.name)} type="primary">
+                  <Button
+                    onClick={() => navigate('/mount/add?name=' + encodeURIComponent(item.name))}
+                    type="primary"
+                  >
                     {t('mount')}
                   </Button>
                 </Space>

@@ -4,11 +4,10 @@ import { StorageList, StorageSpace } from '../../type/rclone/rcloneInfo'
 import { ParametersType } from '../../type/defaults'
 import { rclone_api_post } from '../../utils/rclone/request'
 import { openlist_api_get, openlist_api_post } from '../../utils/openlist/request'
-import { formatPath } from '../../utils'
+import { formatPath, isEmptyObject } from '../../utils'
 import { openlistInfo } from '../../services/openlist'
 import { delMountStorage } from '../../controller/storage/mount/mount'
-import { nmConfig } from '../../services/ConfigService'
-import { configService } from '../../services/ConfigService'
+import { nmConfig, saveNmConfig, configService } from '../../services/ConfigService'
 import { OpenlistStorageItem } from '../../type/openlist/openlistInfo'
 import { registerDeleteStorage } from '../../services/storage/StorageService'
 import { RETRY_CONFIG } from '../../constants'
@@ -374,17 +373,25 @@ async function renameStorage(oldName: string, newName: string): Promise<boolean>
       case 'rclone': {
         // Get current config
         const config = await rclone_api_post('/config/get', { name: oldName })
-        if (!config) {
+        if (!config || typeof config.type !== 'string' || !config.type) {
           logger.error(`Failed to get config for ${oldName}`, undefined, 'StorageManager')
           return false
         }
-        // Create new config with new name
-        await rclone_api_post('/config/create', {
+        const { type, ...parameters } = config
+        // Create new config with new name, preserving already-obscured secrets
+        const createResult = await rclone_api_post('/config/create', {
           name: newName,
-          type: config.type,
-          parameters: config,
+          type,
+          parameters,
+          opt: { noObscure: true },
         })
-        // Delete old config
+        if (!createResult || !isEmptyObject(createResult)) {
+          logger.error(`Failed to create renamed storage ${newName}`, undefined, 'StorageManager', {
+            createResult,
+          })
+          return false
+        }
+        // Delete old config only after new config is created successfully
         await rclone_api_post('/config/delete', { name: oldName })
         break
       }
@@ -396,9 +403,11 @@ async function renameStorage(oldName: string, newName: string): Promise<boolean>
     }
 
     // Update mount references
+    let configUpdated = false
     for (const mount of nmConfig.mount.lists) {
       if (mount.storageName === oldName) {
         mount.storageName = newName
+        configUpdated = true
       }
     }
 
@@ -406,10 +415,16 @@ async function renameStorage(oldName: string, newName: string): Promise<boolean>
     for (const task of nmConfig.task) {
       if (task.source.storageName === oldName) {
         task.source.storageName = newName
+        configUpdated = true
       }
       if (task.target.storageName === oldName) {
         task.target.storageName = newName
+        configUpdated = true
       }
+    }
+
+    if (configUpdated) {
+      await saveNmConfig()
     }
 
     await reupStorage()
