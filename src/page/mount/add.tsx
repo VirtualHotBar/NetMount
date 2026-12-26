@@ -40,6 +40,7 @@ import { filterHideStorage } from '../../services/storage/StorageManager'
 import { MountOptions, VfsOptions } from '../../type/rclone/storage/mount/parameters'
 import { searchStorageInfo } from '../../controller/storage/allList'
 import { ParametersType } from '../../type/defaults'
+import { normalizeMountPath } from '../../repositories/mount/mountHelpers'
 
 const FormItem = Form.Item
 
@@ -52,6 +53,7 @@ export default function AddMount_page() {
   const [autoMount, setAutoMount] = useState(true)
   const [vfsOptFormHook, setVfsOptFormHook] = useState<FormInstance>() //表单实例
   const [mountOptFormHook, setMountOptFormHook] = useState<FormInstance>() //表单实例
+  const [editLoadedVersion, setEditLoadedVersion] = useState(0)
 
   const RadioGroup = Radio.Group
   const storageList = filterHideStorage(rcloneInfo.storageList)
@@ -124,6 +126,7 @@ export default function AddMount_page() {
       setMountPath(displayMountPath)
       setAutoMount(mount.autoMount)
       setParameters(mount.parameters as { vfsOpt: VfsOptions; mountOpt: MountOptions })
+      setEditLoadedVersion(v => v + 1)
     }
   }
 
@@ -213,7 +216,7 @@ export default function AddMount_page() {
   useEffect(() => {
     vfsOptFormHook && vfsOptFormHook.setFieldsValue(parameters.vfsOpt)
     mountOptFormHook && mountOptFormHook.setFieldsValue(parameters.mountOpt)
-  }, [vfsOptFormHook, mountOptFormHook])
+  }, [vfsOptFormHook, mountOptFormHook, editLoadedVersion])
 
   const applyCachePreset = (mode: 'off' | 'minimal' | 'writes' | 'full') => {
     const next = { ...parameters.vfsOpt, CacheMode: mode }
@@ -443,7 +446,7 @@ export default function AddMount_page() {
               return item
             })}
             onChange={data => {
-              setParameters({ ...parameters, mountOpt: { ...parameters.mountOpt, ...data } })
+              setParameters(prev => ({ ...prev, mountOpt: { ...prev.mountOpt, ...data } }))
             }}
             overwriteValues={parameters.mountOpt satisfies ParametersType}
             setFormHook={form => {
@@ -467,7 +470,7 @@ export default function AddMount_page() {
               }),
             ]}
             onChange={data => {
-              setParameters({ ...parameters, vfsOpt: { ...parameters.vfsOpt, ...data } })
+              setParameters(prev => ({ ...prev, vfsOpt: { ...prev.vfsOpt, ...data } }))
             }}
             overwriteValues={parameters.vfsOpt satisfies ParametersType}
             setFormHook={form => {
@@ -511,14 +514,6 @@ export default function AddMount_page() {
               // 编辑模式下获取原始路径
               const originalMountPath = isEditMode ? getURLSearchParam('mountPath') : ''
 
-              if (!isEditMode && getMountStorage(mountPath)) {
-                Notification.error({
-                  title: t('error'),
-                  content: t('mount_path_already_exists'),
-                })
-                return
-              }
-
               let mountPathTemp = mountPath
               if (mountPath === '*') {
                 mountPathTemp = await getAvailableDriveLetter()
@@ -527,14 +522,6 @@ export default function AddMount_page() {
                   Notification.error({
                     title: t('error'),
                     content: t('no_available_drive_letter') || 'No available drive letter',
-                  })
-                  return
-                }
-                // 自动分配盘符后，检查是否与已有挂载冲突
-                if (getMountStorage(mountPathTemp)) {
-                  Notification.error({
-                    title: t('error'),
-                    content: t('mount_path_already_exists'),
                   })
                   return
                 }
@@ -567,6 +554,18 @@ export default function AddMount_page() {
               }
 
               mountPathTemp = formatPath(mountPathTemp, isWindows)
+
+              const isDuplicate = isEditMode
+                ? normalizeMountPath(mountPathTemp) !== normalizeMountPath(originalMountPath) &&
+                  Boolean(getMountStorage(mountPathTemp))
+                : Boolean(getMountStorage(mountPathTemp))
+              if (isDuplicate) {
+                Notification.error({
+                  title: t('error'),
+                  content: t('mount_path_already_exists'),
+                })
+                return
+              }
 
               if (isEditMode) {
                 await editMountStorage(
