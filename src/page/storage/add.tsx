@@ -71,7 +71,7 @@ function AddStorage_page() {
     const name = getURLSearchParam('name')
     const type = getURLSearchParam('type')
     const currentStorageInfo = searchStorageInfo(type)
-    setStorageTypeName(currentStorageInfo.label)
+    setStorageTypeName(currentStorageInfo.type)
     const params = await getStorageParams(name)
     setStorageParams(params)
     
@@ -95,6 +95,7 @@ function AddStorage_page() {
   }, [])
 
   useEffect(() => {
+    if (isEditMode) return
     const storageInfo = searchStorageInfo(storageTypeName)
     setStorageName(storageInfo.defaultParams.name)
   }, [storageTypeName])

@@ -95,9 +95,10 @@ async function createStorage(
   try {
     switch (storageInfo.framework) {
       case 'rclone': {
+        const isExistingRclone = storage?.framework === 'rclone'
         const requestBody: ParametersType = {
           name: name,
-          type: storageInfo.type,
+          ...(isExistingRclone ? {} : { type: storageInfo.type }),
           parameters: parameters,
           ...exAdditional,
         }
@@ -105,7 +106,10 @@ async function createStorage(
         if (opt) {
           requestBody['opt'] = opt
         }
-        backData = await rclone_api_post('/config/create', requestBody)
+        backData = await rclone_api_post(
+          isExistingRclone ? '/config/update' : '/config/create',
+          requestBody
+        )
         await reupStorage()
         return backData ? isEmptyObject(backData as Record<string, unknown>) : false
       }
